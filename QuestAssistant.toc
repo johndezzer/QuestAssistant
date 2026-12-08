@@ -1,0 +1,23 @@
+## Interface: 11509, 20506, 16001
+## Title: Quest Assistant
+## Notes: XP bar with kill and quest XP, quests for you by zone, quest details from the map, XP and order on the quest tracker, kills and XP in mob tooltips, /way.
+## Version: 0.5.0
+## Author: John Dezzer
+## OptionalDeps: JohnDezzerAdventurerAssistant, Questie
+## SavedVariables: QuestAssistantGlobal
+## SavedVariablesPerCharacter: QuestAssistantDB
+## X-Category: Quests
+## X-License: MIT
+
+Guard.lua
+Errors.lua
+Look.lua
+QuestKillXP.lua
+Damage.lua
+Way.lua
+Tracker.lua
+ZoneQuests.lua
+QuestChain.lua
+Data\QuestDescriptions.lua
+QuestWowhead.lua
+Intro.lua
