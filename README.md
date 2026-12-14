@@ -63,7 +63,7 @@ asks, what it pays or whether it's worth the walk.
 Questie icon on the world map or minimap, and its page opens, laid out like
 the game's quest log:
 
-- what the giver says, the objectives and the rewards (reputation too);
+- what the giver says, the objectives and the rewards;
 - a status line: in your log, ready to hand in, available, or what it still
   needs;
 - **Where:** who gives it and who takes it, their zone and coordinates, and
