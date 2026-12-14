@@ -118,6 +118,11 @@ function ns.QuestBgTexture(bg)
 	end
 end
 
+-- One flat colour behind the quest windows' content (user, 2026-12-12: "the
+-- plain background" of Questie's Journey, not the quest log's picture): the
+-- colour Questie gives its windows on Forever.
+ns.PLAIN_BG = { 30 / 255, 23 / 255, 18 / 255 }
+
 function ns.QuestLook(f)
 	local base = f:CreateTexture(nil, "BACKGROUND", nil, -8)
 	base:SetPoint("TOPLEFT", 4, -ns.QUEST_BAR)
@@ -126,9 +131,47 @@ function ns.QuestLook(f)
 	local bg = f:CreateTexture(nil, "BACKGROUND", nil, -7)
 	bg:SetPoint("TOPLEFT", 6, -ns.QUEST_BAR)
 	bg:SetPoint("BOTTOMRIGHT", -2, 2)
-	ns.QuestBgTexture(bg)
+	bg:SetColorTexture(ns.PLAIN_BG[1], ns.PLAIN_BG[2], ns.PLAIN_BG[3], 1)
 	f.questLookBg = bg
 	local ok = NineSliceUtil and NineSliceUtil.ApplyLayoutByName
 		and pcall(NineSliceUtil.ApplyLayoutByName, f, "ButtonFrameTemplateNoPortrait")
 	if not ok then Edges(f) end
+end
+
+-- The least height a window with the game's frame (QuestLook) may have: its
+-- top and bottom corners. Lower, the side edges between them turn inside out
+-- and stick out above and below as "horns" (user, 2026-12-12: a zone with
+-- one quest).
+function ns.LookMinHeight(f)
+	local t, b = f.TopLeftCorner, f.BottomLeftCorner
+	return math.ceil(((t and t:GetHeight()) or 0) + ((b and b:GetHeight()) or 0))
+end
+
+-- The main window as Questie's Journey (user, 2026-12-12): the game's window
+-- with a round portrait in the top left corner (PortraitFrameTemplate), the
+-- addon's icon in it, the plain colour inside. Returns the frame, or nil
+-- when this client has no such template (the caller then uses QuestLook).
+ns.PORTRAIT_W = 54 -- the title bar's room taken by the portrait, from the left
+function ns.PortraitWindow(name, parent, icon)
+	local ok, f = pcall(CreateFrame, "Frame", name, parent, "PortraitFrameTemplate")
+	if not (ok and f and f.NineSlice) then return nil end
+	if f.Bg then f.Bg:SetColorTexture(ns.PLAIN_BG[1], ns.PLAIN_BG[2], ns.PLAIN_BG[3], 0.97) end
+	if f.SetTitle then pcall(f.SetTitle, f, "") end
+	local portrait = (f.PortraitContainer and f.PortraitContainer.portrait) or f.portrait
+	local round = f.SetPortraitToAsset and pcall(f.SetPortraitToAsset, f, icon)
+	if not round and portrait then
+		if SetPortraitToTexture then
+			round = pcall(SetPortraitToTexture, portrait, icon)
+		end
+		if not round then
+			portrait:SetTexture(icon)
+			if portrait.AddMaskTexture and f.CreateMaskTexture then
+				local mask = f:CreateMaskTexture()
+				mask:SetAllPoints(portrait)
+				mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+				portrait:AddMaskTexture(mask)
+			end
+		end
+	end
+	return f
 end

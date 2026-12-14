@@ -483,10 +483,24 @@ end
 ns.UpdateDamage = function() if DB then UpdateDamage() end end
 ns.PlaceDamage = function() if DB then PlaceDamage() end end
 ns.MakeDamage = function() DB = ns.db MakeDamage() end
-ns.DamageFightOver = function() fightToRead = true end
--- Twice a second: read a finished fight, redraw when it changed.
-ns.DamageTick = function()
-	if not DB then return end
-	pcall(ReadFinishedFight)
-	if dmgDirty then dmgDirty = false pcall(UpdateDamage) end
+-- A fight over: read it twice a second until it is read (the meter may not
+-- have it at once), then redraw; no timer between fights (user, 2026-12-13:
+-- nothing running for nothing). Given up after a minute; the next fight's
+-- end tries again.
+local readTicker
+ns.DamageFightOver = function()
+	fightToRead = true
+	if readTicker or not (C_Timer and C_Timer.NewTicker) then return end
+	local tries = 0
+	readTicker = C_Timer.NewTicker(0.5, function()
+		tries = tries + 1
+		if DB then
+			pcall(ReadFinishedFight)
+			if dmgDirty then dmgDirty = false pcall(UpdateDamage) end
+		end
+		if not fightToRead or tries >= 120 then
+			readTicker:Cancel()
+			readTicker = nil
+		end
+	end)
 end

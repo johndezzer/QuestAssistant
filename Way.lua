@@ -69,6 +69,11 @@ local function WayPin(mark, size)
 	-- table (no Type, Id or objective) makes Questie skip the star quietly.
 	b.data = {}
 	b.texture = t
+	-- Questie resizes every pin on its maps and asked ours for GetIconScale
+	-- ("A frame is lacking the GetIconScale function", user 2026-12-12): a
+	-- scale of 0 makes it leave the star's size alone (it only resizes above 1).
+	b.data.GetIconScale = function() return 0 end
+	b.GlowUpdate = function() end
 	b:EnableMouse(true)
 	b:RegisterForClicks("RightButtonUp")
 	b:SetScript("OnClick", function(_, button)
@@ -85,6 +90,7 @@ local function WayPin(mark, size)
 	return b
 end
 
+local PlaceWay
 local function AddWay(msg)
 	msg = strtrim(msg or "")
 	if msg:lower() == "clear" then
@@ -99,8 +105,14 @@ local function AddWay(msg)
 		print("|cffffd100/way|r 57 55 [note]  —  /way clear")
 		return
 	end
-	local pins = WayPins()
 	local mapID = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+	PlaceWay(mapID, x, y, note)
+end
+
+-- A mark at x, y (0-100) of map mapID. For the quest page's "Where" lines
+-- (ZoneQuests / QuestWowhead): the NPC's zone, not the one you stand in.
+function PlaceWay(mapID, x, y, note)
+	local pins = WayPins()
 	if not pins or not mapID then
 		print("|cffffd100/way|r: no map here.")
 		return
@@ -189,6 +201,9 @@ local function MakeArrow()
 		C_Timer.After(0, function() if ArrowTarget() then arrow:Show() else arrow:Hide() end end)
 	end)
 	local wait = 0
+	-- The player, the way he faced and the mark at the last drawing: none of
+	-- them changed, nothing to draw again (user, 2026-12-13).
+	local lastX, lastY, lastFacing, lastMark
 	arrow:SetScript("OnUpdate", function(self, elapsed)
 		wait = wait - elapsed
 		if wait > 0 then return end
@@ -197,8 +212,10 @@ local function MakeArrow()
 		local hbd = QModule("HBD")
 		if not mark or not hbd then self:Hide() return end
 		local px, py, pInst = hbd:GetPlayerWorldPosition()
-		local tx, ty, tInst = hbd:GetWorldCoordinatesFromZone(mark.x / 100, mark.y / 100, mark.mapID)
 		local facing = Plain(GetPlayerFacing and GetPlayerFacing())
+		if px == lastX and py == lastY and facing == lastFacing and mark == lastMark then return end
+		lastX, lastY, lastFacing, lastMark = px, py, facing, mark
+		local tx, ty, tInst = hbd:GetWorldCoordinatesFromZone(mark.x / 100, mark.y / 100, mark.mapID)
 		if not (px and tx and pInst == tInst and type(facing) == "number") then
 			self.tex:SetAlpha(0.3)
 			self.dist:SetText("?")
@@ -212,7 +229,9 @@ local function MakeArrow()
 		-- Green when straight ahead, gold otherwise.
 		local off = math.abs(((angle - facing + math.pi) % (2 * math.pi)) - math.pi)
 		if off < 0.3 then self.tex:SetVertexColor(0.3, 1, 0.3) else self.tex:SetVertexColor(1, 0.82, 0) end
-		self.dist:SetText(Num(yards * 0.9144) .. " m")
+		-- Far off in km, so the number stays short (user, 2026-12-12).
+		local m = yards * 0.9144
+		self.dist:SetText(m >= 1000 and ("%.1f km"):format(m / 1000) or (Num(m) .. " m"))
 		self.note:SetText(mark.note ~= "" and mark.note or "")
 	end)
 	arrow:Hide()
@@ -240,6 +259,31 @@ SlashCmdList.QUESTKILLXPWAY = AddWay
 
 
 -- ------------------------------------------------------------ for QuestKillXP.lua
+-- The quest page's "Where" lines: a mark on the NPC's own map. One at a
+-- time (user, 2026-12-12: every click added another star): a new one takes
+-- the last one's place; the same place clicked again takes it away.
+-- Marks set with /way itself are left alone.
+local pageMark
+ns.AddWayAt = function(mapID, x, y, note)
+	DB = ns.db
+	local last = pageMark
+	pageMark = nil
+	local same = last and last.mapID == mapID and math.abs(last.x - x) < 0.05 and math.abs(last.y - y) < 0.05
+	if last then
+		for _, m in ipairs(wayMarks) do
+			if m == last then RemoveWay(last) break end
+		end
+	end
+	if same then
+		print("|cffffd100/way|r removed.")
+		return false
+	end
+	local before = #wayMarks
+	PlaceWay(mapID, x, y, note)
+	if #wayMarks > before then pageMark = wayMarks[#wayMarks] end
+	ShowArrow()
+	return pageMark ~= nil
+end
 ns.ShowArrow = function() DB = ns.db ShowArrow() end
 -- For the intro: a mark a little east of the player (on) and gone again (off).
 local demoMark

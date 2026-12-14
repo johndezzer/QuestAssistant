@@ -19,7 +19,21 @@ if ns.off then return end -- the old addon is on (Guard.lua)
 -- game's dungeon sign (the "Dungeon" atlas of the world map, as Forever's
 -- Dungeon Journal uses it), dim when the dungeon is further down the chain.
 -- Not the raid target skull: that one means "kill this" (user).
-local ELITE_SKULL = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull"
+-- The elite sign: the game's own golden dragon round the portrait of an
+-- elite's target frame (user, 2026-12-12, in place of the skull), cut out
+-- of that frame: x 144-256, y 0-100 of its 256x128 texture.
+local ELITE_SKULL = "Interface\\TargetingFrame\\UI-TargetingFrame-Elite"
+local ELITE_CUT = { 144, 256, 0, 100 }   -- in the texture's pixels
+-- Better: the game's small elite dragon made for nameplates (Questie shows
+-- it too): the frame's dragon cut to 20 px could not be seen (user).
+local ELITE_ATLAS = "nameplates-icon-elite-gold"
+local hasEliteAtlas
+local function HasEliteAtlas()
+	if hasEliteAtlas == nil then
+		hasEliteAtlas = (C_Texture and C_Texture.GetAtlasInfo and ns.Try(C_Texture.GetAtlasInfo, ELITE_ATLAS)) and true or false
+	end
+	return hasEliteAtlas
+end
 local DUNGEON_ATLAS = "Dungeon"
 local DUNGEON_FALLBACK = "Interface\\Icons\\INV_Misc_Rune_01"
 local BLANK = "Interface\\AddOns\\QuestAssistant\\Media\\Blank"
@@ -51,7 +65,10 @@ end
 
 -- As text for a tooltip line; a blank of the same width for none.
 local function MarkText(kind)
-	if kind == "elite" then return "|T" .. ELITE_SKULL .. ":12:12:0:0|t" end
+	if kind == "elite" then
+		if HasEliteAtlas() then return "|A:" .. ELITE_ATLAS .. ":12:12:0:0|a" end
+		return ("|T%s:12:12:0:0:256:128:%d:%d:%d:%d|t"):format(ELITE_SKULL, ELITE_CUT[1], ELITE_CUT[2], ELITE_CUT[3], ELITE_CUT[4])
+	end
 	-- One sign for both, the eye: a dungeon quest and a quest whose chain leads to one (user: "the eye everywhere").
 	if (kind == "leads" or kind == "dungeon") and HasEye() then return "|T" .. LEADS_EYE .. ":12:12:0:0:512:256:13:51:13:51|t" end
 	if kind == "dungeon" or kind == "leads" then
@@ -130,23 +147,42 @@ local function Link(from, to)
 	p[from] = true
 end
 
+-- [quest] = { [later quest] = true }: the later quest is done only after
+-- this one, or this one can no longer be taken then (a breadcrumb). Not a
+-- "one of these" pre-quest: the other ones stay open after it.
+local mustBefore
+
+local function Must(from, to)
+	if type(from) ~= "number" or type(to) ~= "number" or from <= 0 or to <= 0 or from == to then return end
+	local n = mustBefore[from]
+	if not n then n = {}; mustBefore[from] = n end
+	n[to] = true
+end
+
 local function LinkPre(qdb, q, key)
 	local pre = Field(qdb, q, key)
 	if type(pre) ~= "table" then return end
+	local count = 0
+	for _, p in ipairs(pre) do if type(p) == "number" then count = count + 1 end end
 	-- A negative ID in preQuestGroup is still a pre-quest (Questie: no exclusiveTo check).
 	for _, p in ipairs(pre) do
-		if type(p) == "number" then Link(math.abs(p), q) end
+		if type(p) == "number" then
+			Link(math.abs(p), q)
+			if key == "preQuestGroup" or count == 1 then Must(math.abs(p), q) end
+		end
 	end
 end
 
 local function BuildIndex(qdb)
 	if nextOf then return end
-	nextOf, prevOf = {}, {}
+	nextOf, prevOf, mustBefore = {}, {}, {}
 	for q in pairs(qdb.QuestPointers) do
 		LinkPre(qdb, q, "preQuestSingle")
 		LinkPre(qdb, q, "preQuestGroup")
 		Link(q, Field(qdb, q, "nextQuestInChain"))
+		Must(q, Field(qdb, q, "nextQuestInChain"))
 		Link(q, Field(qdb, q, "breadcrumbForQuestId"))
+		Must(q, Field(qdb, q, "breadcrumbForQuestId"))
 	end
 end
 
@@ -216,12 +252,41 @@ local function Leads(qdb, zdb, q)
 	return v
 end
 
-local function Done(q)
+local function Flagged(q)
 	local Q = _G.Questie
 	local c = type(Q) == "table" and type(Q.db) == "table" and type(Q.db.char) == "table" and Q.db.char.complete
 	if type(c) == "table" and c[q] then return true end
 	local f = (C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted) or IsQuestFlaggedCompleted
 	return f and ns.Try(f, q) and true or false
+end
+
+-- Done: the game says so, or a later quest of its chain that needs it is
+-- done (user, 2026-12-12: "[12] Lost Deathstalkers" still listed with
+-- Ivar the Foul, its chain's end, completed: a skipped breadcrumb, or a
+-- step the server never flagged). Done stays done: kept for the session.
+local impliedDone = {}
+local function Done(q)
+	if Flagged(q) then return true end
+	if impliedDone[q] then return true end
+	local qdb = Mods()
+	if not qdb then return false end
+	if not pcall(BuildIndex, qdb) or not mustBefore[q] then return false end
+	local seen, queue, head = { [q] = true }, { q }, 1
+	while head <= #queue and #queue < MAX_NODES do
+		local cur = queue[head]
+		head = head + 1
+		for n in pairs(mustBefore[cur] or {}) do
+			if not seen[n] then
+				seen[n] = true
+				if impliedDone[n] or Flagged(n) then
+					impliedDone[q] = true
+					return true
+				end
+				queue[#queue + 1] = n
+			end
+		end
+	end
+	return false
 end
 
 local function InLog(q)
@@ -331,7 +396,10 @@ local function SetMark(tex, kind)
 		return
 	end
 	if kind == "elite" then
-		tex:SetTexture(ELITE_SKULL)
+		if not (HasEliteAtlas() and tex.SetAtlas and ns.Try(tex.SetAtlas, tex, ELITE_ATLAS, false) ~= false) then
+			tex:SetTexture(ELITE_SKULL)
+			tex:SetTexCoord(ELITE_CUT[1] / 256, ELITE_CUT[2] / 256, ELITE_CUT[3] / 128, ELITE_CUT[4] / 128)
+		end
 	elseif not (HasDungeonAtlas() and tex.SetAtlas and ns.Try(tex.SetAtlas, tex, DUNGEON_ATLAS, false) ~= false) then
 		tex:SetTexture(DUNGEON_FALLBACK)
 		tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -344,6 +412,45 @@ local function SetMark(tex, kind)
 	if tex.SetBlendMode then tex:SetBlendMode(kind == "leads" and "ADD" or "BLEND") end
 	tex:Show()
 end
+
+-- One sign alone stands where the second one would, next to the name, not
+-- a slot off to the side (user, 2026-12-12).
+local function PlaceMarks(eliteTex, dungeonTex, elite, dungeon)
+	if not eliteTex.qaHome then eliteTex.qaHome = { eliteTex:GetPoint(1) } end
+	if not dungeonTex.qaHome then dungeonTex.qaHome = { dungeonTex:GetPoint(1) } end
+	if not (eliteTex.qaHome[1] and dungeonTex.qaHome[1]) then return end
+	eliteTex:ClearAllPoints()
+	eliteTex:SetPoint(unpack((elite and not dungeon) and dungeonTex.qaHome or eliteTex.qaHome))
+end
+
+-- How many sign columns a list needs: 0, 1 (no quest has both) or 2 (user,
+-- 2026-12-12: "not two columns, one of them empty"). marks: {elite, dungeon} pairs.
+local function MarkSlots(marks)
+	local n = 0
+	for _, m in ipairs(marks) do
+		local k = (m[1] and 1 or 0) + (m[2] and 1 or 0)
+		if k > n then n = k end
+		if n == 2 then break end
+	end
+	return n
+end
+ns.MarkSlots = MarkSlots
+
+-- With one column, both signs stand at x (the elite's place); with two,
+-- each at its own.
+local function MarksAt(eliteTex, dungeonTex, slots, x)
+	if not (eliteTex.qaHome and dungeonTex.qaHome) then return end
+	if slots == 1 then
+		eliteTex:ClearAllPoints()
+		eliteTex:SetPoint("LEFT", x, 0)
+		dungeonTex:ClearAllPoints()
+		dungeonTex:SetPoint("LEFT", x, 0)
+	else
+		dungeonTex:ClearAllPoints()
+		dungeonTex:SetPoint(unpack(dungeonTex.qaHome))
+	end
+end
+ns.MarksAt = MarksAt
 
 local function Row(i)
 	local r = panel.rows[i]
@@ -438,7 +545,7 @@ end
 local function MakePanel(name)
 	name = name or "QuestKillXPChain"
 	panel = CreateFrame("Frame", name, UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-	panel:SetFrameStrata("DIALOG")
+	panel:SetFrameStrata("FULLSCREEN_DIALOG")   -- above the world map too (its quest list: MapZones.lua)
 	panel:SetClampedToScreen(true)
 	panel:SetWidth(PANEL_W)
 	panel:EnableMouse(true)
@@ -456,8 +563,11 @@ local function MakePanel(name)
 	panel.info:SetWidth(PANEL_W - 38)
 	panel.info:SetJustifyH("LEFT")
 	panel.info:SetTextColor(1, 0.55, 0.55)
+	-- Where the quest stands in its chain, "Step 5 / 6", right in the title
+	-- bar (user, 2026-12-12).
 	panel.stepText = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	panel.stepText:SetTextColor(0.5, 0.8, 1)
+	panel.stepText:SetPoint("TOPRIGHT", -12, -5)
 	panel.hint = panel:CreateFontString(nil, "OVERLAY", "GameFontDisable")
 	panel.hint:SetPoint("BOTTOMLEFT", 10, 8)
 	panel.hint:SetText("Click a quest: description, rewards")
@@ -485,8 +595,9 @@ local function Fill(q, inDungeonList, name)
 	local area = Direct(qdb, zdb, q)
 	local lead = not area and Leads(qdb, zdb, q)
 	local rows, cur, step, total = Chain(qdb, q)
-	-- A quest on its own, no dungeon: no panel (the list says it all).
-	if not (area or lead or rows) then return false end
+	-- A quest on its own: no panel, even for a dungeon (user, 2026-12-12: a
+	-- window with one "Dungeon quest" line and nothing else; the eye says it).
+	if not rows then return false end
 	if not panel then MakePanel(name) end
 	panel.title:SetText(Field(qdb, q, "name") or ("Quest " .. q))
 	local y = 10 + 16
@@ -509,7 +620,15 @@ local function Fill(q, inDungeonList, name)
 		panel.info:Hide()
 	end
 	local n = rows and #rows or 0
-	panel.stepText:Hide()
+	panel.stepText:SetText((rows and step and total) and ("Step " .. step .. " / " .. total) or "")
+	panel.stepText:SetShown(rows ~= nil)
+	local marks = {}
+	for i = 1, n do
+		local x = rows[i].id
+		marks[i] = { Elite(qdb, x), Direct(qdb, zdb, x) }
+	end
+	local slots = MarkSlots(marks)
+	local textX = slots == 2 and 66 or slots == 1 and 46 or 26
 	for i = 1, n do
 		local x = rows[i].id
 		local r = Row(i)
@@ -534,6 +653,8 @@ local function Fill(q, inDungeonList, name)
 		if i == cur then r.log:SetTextColor(1, 0.82, 0) else r.log:SetTextColor(0.75, 0.75, 0.75) end
 		SetMark(r.elite, Elite(qdb, x) and "elite" or nil)
 		SetMark(r.dungeon, Direct(qdb, zdb, x) and "dungeon" or nil)
+		PlaceMarks(r.elite, r.dungeon, marks[i][1], marks[i][2])
+		MarksAt(r.elite, r.dungeon, slots, 24)
 		local lvl = Level(qdb, x)
 		local colour = (i == cur and "|cffffd100") or done and "|cff70a070" or (lvl and ns.LevelHex and ns.LevelHex(lvl, x)) or "|cffffffff"
 		r.text:SetText(colour .. "[" .. (lvl or "?") .. "] " .. (Field(qdb, x, "name") or ("Quest " .. x)) .. "|r")
@@ -551,24 +672,25 @@ local function Fill(q, inDungeonList, name)
 	for i = 1, n do
 		-- Free of the last fill's right end while measured.
 		panel.rows[i].text:ClearAllPoints()
-		panel.rows[i].text:SetPoint("LEFT", 66, 0)
+		panel.rows[i].text:SetPoint("LEFT", textX, 0)
 		textW = math.max(textW, TextW(panel.rows[i].text))
 		logW = math.max(logW, TextW(panel.rows[i].log))
 	end
 	local reserve = logW > 0 and (logW + 12) or 6
 	local edge = fits and 16 or 36
-	local W = 66 + textW + reserve + edge
-	W = math.max(W, 14 + TextW(panel.title) + 10, TextW(panel.hint) + 20)
+	local W = textX + textW + reserve + edge
+	local stepW = panel.stepText:IsShown() and (TextW(panel.stepText) + 12) or 0
+	W = math.max(W, 14 + TextW(panel.title) + 10 + stepW, TextW(panel.hint) + 20)
 	if panel.info:IsShown() then W = math.max(W, 26 + TextW(panel.info) + 12) end
 	W = math.min(math.ceil(W), PANEL_W_MAX)
 	for i = 1, n do
 		local t = panel.rows[i].text
 		t:ClearAllPoints()
-		t:SetPoint("LEFT", 66, 0)
+		t:SetPoint("LEFT", textX, 0)
 		t:SetPoint("RIGHT", -reserve, 0)
 	end
 	panel:SetWidth(W)
-	panel.title:SetWidth(W - 20)
+	panel.title:SetWidth(W - 20 - stepW)
 	panel.info:SetWidth(W - 38)
 	local bar = panel.scroll.ScrollBar or _G[panel:GetName() .. "ScrollScrollBar"]
 	if bar then bar:SetShown(not fits) end
@@ -579,7 +701,7 @@ local function Fill(q, inDungeonList, name)
 	panel.content:SetSize(W - edge, math.max(10, n * ROW_H))
 	local maxScroll = math.max(0, (n - MAX_ROWS) * ROW_H)
 	panel.scroll:SetVerticalScroll(fits and 0 or math.min(maxScroll, math.max(0, (cur - MAX_ROWS / 2) * ROW_H)))
-	panel:SetHeight(y + 2 + shown * ROW_H + 8 + 18)
+	panel:SetHeight(math.max(y + 2 + shown * ROW_H + 8 + 18, ns.LookMinHeight and ns.LookMinHeight(panel) or 0))
 	return true
 end
 
@@ -640,6 +762,7 @@ function ns.SetQuestMarks(eliteTex, dungeonTex, q, inDungeonList)
 	local ok, err = pcall(function()
 		SetMark(eliteTex, elite and "elite" or nil)
 		SetMark(dungeonTex, dungeon)
+		PlaceMarks(eliteTex, dungeonTex, elite, dungeon)
 	end)
 	if not ok then Report(err) end
 end
@@ -663,6 +786,9 @@ function ns.ShowQuestChain(line, q, inDungeonList, list, now)
 	panel.owner, panel.quest, panel.away = line, q, 0
 	Place(list)
 	panel:Show()
+	-- Over the map's side tabs (MapZones.lua, the same strata) while it is up
+	-- (user, 2026-12-13: the tabs lay over its rows).
+	panel:Raise()
 end
 
 function ns.HideQuestChain()
@@ -713,6 +839,34 @@ function ns.LogQuestChain(details, q)
 	logPanel:Show()
 end
 
+-- For MapZones.lua: the chain panel docked beside the quest log (and so
+-- beside the world map), when it shows.
+function ns.LogChainFrame()
+	return logPanel and logPanel:IsShown() and logPanel or nil
+end
+
 function ns.ChainFrame()
 	return panel and panel:IsShown() and panel or nil
+end
+
+-- For ZoneQuests.lua and QuestWowhead.lua: is quest q for this character
+-- (race, class, faction; not removed by Questie), and has it been done.
+function ns.QuestAllowed(q)
+	local qdb = Mods()
+	if not qdb then return true end
+	local ok, v = pcall(Allowed, qdb, q)
+	return not ok or v
+end
+ns.QuestDone = Done
+
+-- For ZoneQuests.lua's list: q's step in its chain, the steps in all and
+-- the chain's quests ({ [id] = true }); nil for a quest on its own.
+function ns.QuestStep(q)
+	local qdb = Mods()
+	if not qdb then return nil end
+	local ok, rows, cur, step, total = pcall(Chain, qdb, q)
+	if not (ok and rows) then return nil end
+	local ids = {}
+	for _, r in ipairs(rows) do ids[r.id] = true end
+	return step, total, ids
 end
