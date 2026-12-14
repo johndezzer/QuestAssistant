@@ -546,6 +546,10 @@ local function MakePanel(name)
 	name = name or "QuestKillXPChain"
 	panel = CreateFrame("Frame", name, UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
 	panel:SetFrameStrata("FULLSCREEN_DIALOG")   -- above the world map too (its quest list: MapZones.lua)
+	-- Over the map's side tabs (MapZones.lua, RecipeAssistantMapTab), in the
+	-- same strata at their own low level; Raise() alone left them on top
+	-- (user, 2026-12-14). Set before the rows, so they are made above it.
+	panel:SetFrameLevel(100)
 	panel:SetClampedToScreen(true)
 	panel:SetWidth(PANEL_W)
 	panel:EnableMouse(true)
