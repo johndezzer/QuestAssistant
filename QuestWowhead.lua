@@ -228,26 +228,6 @@ local function Rewards(id)
 		end
 		also[#also + 1] = "   " .. coins
 	end
-	-- Reputation (Questie's table), one line per faction (user, 2026-12-12).
-	local rep = ns.QModule and ns.QModule("QuestieReputation")
-	if rep and rep.GetReputationReward and rep.GetReputationRewardString then
-		local ok, pairs_ = pcall(rep.GetReputationReward, id)
-		local ok2, text = pcall(rep.GetReputationRewardString, ok and pairs_ or {})
-		if ok2 and type(text) == "string" and text ~= "" then
-			for part in text:gmatch("[^/]+") do
-				-- "+100 Thunder Bluff" as "Thunder Bluff: 100", the number
-				-- after the name as "Experience: 1,350" (user, 2026-12-12);
-				-- no "+" (user, 2026-12-13), a loss keeps its "-".
-				part = strtrim(part)
-				local num, faction = part:match("^([+-]?[%d,]+)%s+(.+)$")
-				if num then
-					also[#also + 1] = "   " .. faction .. ":\001" .. num:gsub("^%+", "")
-				else
-					also[#also + 1] = "   " .. part
-				end
-			end
-		end
-	end
 	if #also > 0 then
 		local head = (#lines > 0) and (_G.REWARD_ITEMS or "You will also receive:")
 			or (_G.REWARD_ITEMS_ONLY or "You will receive:")
