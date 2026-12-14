@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
+
+- The quest chain window lies over the world map's side tabs, not under them.
 
 - Less work in the background, nothing running while nothing changes:
   - The tracker's XP column has no timer: it is redrawn only when the game's tracker or Questie's changes, on UI scale and Edit Mode changes, and when the mouse comes over the tracker or leaves it. The check for the mouse over the tracker does nothing while the mouse is still.

@@ -1,7 +1,7 @@
 ## Interface: 11509, 20506, 16001
 ## Title: Quest Assistant
 ## Notes: XP bar with kill and quest XP, quests for you by zone, quest details from the map, XP and order on the quest tracker, kills and XP in mob tooltips, /way.
-## Version: 0.5.0
+## Version: 0.6.0
 ## Author: John Dezzer
 ## OptionalDeps: JohnDezzerAdventurerAssistant, Questie
 ## SavedVariables: QuestAssistantGlobal

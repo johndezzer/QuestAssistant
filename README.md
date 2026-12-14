@@ -80,8 +80,9 @@ quests in your log are handed in, or which of them are worth finishing.
 
 - **XP bar.** Drawn over the game's own: this level's XP, the part from
   kills, the quests ready to hand in, the tracked quests not done yet, and
-  rested XP, each in its own colour. Hover it for XP by level, by zone and
-  all time.
+  rested XP, each in its own colour. It shows when the mouse is over it.
+  Right-click it for XP by level, by zone and all time; left-click for the
+  Experience window.
 - **Quest tracker.** Move the mouse over the tracker and each quest's XP
   shows beside it, with totals at the bottom. Unfinished quests come first,
   lowest level on top; ready ones go below a green line, dimmed. The elite
