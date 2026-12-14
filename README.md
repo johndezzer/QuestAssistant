@@ -12,25 +12,106 @@ For World of Warcraft Forever.
 
 Quest Assistant still loads without it; it needs no other addon.
 
-## What it does
+## What it's for
 
-- The XP bar: the XP of your kills and of the quests in your log.
-- The quest tracker: each quest's XP, and the quests in a good order.
-- Mob tooltips: how many you killed, all time, the XP, the drop rates. In a
-  group only the mobs you or your pet fought count.
-- Quests for you by zone: a table of zones (levels, in log, XP, done), sort
-  by any column. Click a zone for its quest list: chains kept together with
-  their step, a "Not yet" group (hover a quest for what it waits for), a
-  search box.
-- The quest page (Ctrl-click a Questie icon on the map, or click a quest in
-  the lists): what the giver says, the objectives, a status line, where to
-  take and hand it in (click: a /way mark), the rewards and a Wowhead link
-  (Ctrl+C to copy).
-- The chain panel: the quest's chain and its step.
-- The world map: the quest list of the zone the mouse rests on, beside the
-  map.
-- /way and an arrow with the distance.
-- A damage table: yours and your pet's in a fight.
+Questie shows you where quests are. It doesn't tell you which zone to go to
+at your level, what a quest is about before you walk there, how much XP is
+sitting in your log, or that the quest you just took is step one of six
+that ends in a dungeon. Quest Assistant answers those questions on the
+screens you already look at: the minimap, the world map, the XP bar, the
+quest tracker and mob tooltips.
+
+## How it helps
+
+### Where to quest next
+
+**The problem:** you ding, your zone runs dry, and you don't know where to
+go. You fly somewhere and find you've already done most of it, or that the
+quests there are for a group.
+
+**How it's solved:** the scroll button by the minimap opens *Quests for
+you*: every zone and dungeon with quests for your level, lowest first. Each
+row shows the level range, how many quests there are, how many are in your
+log (and how many are ready to hand in), the XP they give and how much of
+the zone you've already done. Click a column head to sort by it.
+
+- **A zone's quest list.** Click a zone to see its quests. Steps of one
+  chain stay together and in order, with their number ("2 / 4"). A search
+  box finds a quest by name.
+- **"Not yet".** Quests you can't take yet are folded into a group of their
+  own. Hover one to see what it's waiting for: a pre-quest, a level,
+  reputation. You stop wondering why a quest Questie knows about isn't
+  offered to you.
+- **Elite and dungeon signs.** The golden elite dragon marks a group quest;
+  a dungeon sign marks a dungeon quest, or a chain that leads to one. You
+  know you'll need a group before you start, not at the last step.
+- **Quest chains.** Hover a quest and its whole chain opens beside the
+  list, step by step, with the ones you've done in green and the dungeon it
+  leads to on top.
+- **Level range.** The cogwheel sets how far below and above your level the
+  window looks. Questie's own level settings are left alone.
+- **On the world map.** Rest the mouse on a zone of the world map: its
+  quest list appears beside the map, with a bar of how much of the zone
+  you've done.
+
+### What a quest is, before you take it
+
+**The problem:** a "!" on the map tells you a quest is there, not what it
+asks, what it pays or whether it's worth the walk.
+
+**How it's solved:** click a quest in any of the lists, or Ctrl-click a
+Questie icon on the world map or minimap, and its page opens, laid out like
+the game's quest log:
+
+- what the giver says, the objectives and the rewards (reputation too);
+- a status line: in your log, ready to hand in, available, or what it still
+  needs;
+- **Where:** who gives it and who takes it, their zone and coordinates, and
+  the other quests to pick up or hand in at the same spot. Click a line to
+  put a mark there and get an arrow to it;
+- a Wowhead link at the bottom, already selected: Ctrl+C and paste it in
+  your browser (the game doesn't let addons open one). The quest log gets a
+  Wowhead button next to the title too.
+
+### How much XP is waiting
+
+**The problem:** you can't tell how close your next level is once the
+quests in your log are handed in, or which of them are worth finishing.
+
+- **XP bar.** Drawn over the game's own: this level's XP, the part from
+  kills, the quests ready to hand in, the tracked quests not done yet, and
+  rested XP, each in its own colour. Hover it for XP by level, by zone and
+  all time.
+- **Quest tracker.** Move the mouse over the tracker and each quest's XP
+  shows beside it, with totals at the bottom. Unfinished quests come first,
+  lowest level on top; ready ones go below a green line, dimmed. The elite
+  and dungeon signs are here too.
+- **Mob tooltips.** Hover a mob your quest needs: how many you've killed
+  and how many are left, with the XP of each. Other mobs show your
+  all-time kills, the XP, and drop rates from your own kills. In a group
+  only the mobs you or your pet fought count, not the party's.
+
+### Getting to a spot
+
+**The problem:** a guide or a player in chat says "the cave is at 57, 55",
+and the game has no way to mark that.
+
+**How it's solved:** type `/way 57 55`. A star appears on the map and the
+minimap, and an arrow points you there with the distance. Right-click a
+star to remove it; `/way clear` removes them all. The arrow also follows
+the pin you set on the game's own map.
+
+### Your damage
+
+**The problem:** Forever doesn't let addons read the combat log, so the
+usual damage meters don't work.
+
+**How it's solved:** a small table of your damage and your pet's, each
+spell with its share, for the last fight and all time. It's off at first:
+turn it on in the options.
+
+Every part can be switched on or off in Esc > Options > AddOns > Quest
+Assistant, and a short tour shows them all on your first login.
 
 ## Thanks
 
