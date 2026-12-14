@@ -4,8 +4,9 @@ For World of Warcraft Forever.
 
 ## Install these too
 
-- **[Questie](https://www.curseforge.com/wow/addons/questie)** (with its
-  QuestieDB): Quest Assistant reads the quests, their givers, chains,
+- **[Questie](https://www.curseforge.com/wow/addons/questie)** and
+  **[QuestieDB](https://www.curseforge.com/wow/addons/questiedb/files/all?page=1&pageSize=20&gameVersionTypeId=88568&showAlphaFiles=hide)**
+  (the top file, marked Forever): Quest Assistant reads the quests, their givers, chains,
   rewards and mobs from Questie's data. Without Questie most of what is
   below is not there.
 
