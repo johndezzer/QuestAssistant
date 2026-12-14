@@ -115,7 +115,7 @@ Assistant, and a short tour shows them all on your first login.
 
 ## Thanks
 
-**Questie** and **QuestieDB** by Aero, Logon, Muehe, TheCrux (BreakBB),
+**[Questie](https://www.curseforge.com/wow/addons/questie)** and **[QuestieDB](https://www.curseforge.com/wow/addons/questiedb)** by Aero, Logon, Muehe, TheCrux (BreakBB),
 Drejjmit, Dyaxler, Cheeq, TechnoHunter, Yttrium and everyone else in the
 Questie team (GPL-3): the quest data all of this is built on. The minimap
 button uses LibDBIcon-1.0 when Questie brings it. Thank you!
