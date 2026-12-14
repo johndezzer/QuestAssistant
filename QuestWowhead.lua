@@ -174,6 +174,34 @@ local function LogRewards(id)
 	return choices, fixed, money, desc
 end
 
+-- The reward numbers in one column (user, 2026-12-12), right-aligned (user,
+-- 2026-12-13): each "label:\001number" padded with a clear texture to the
+-- widest label plus the widest number, measured in the text's font.
+local BLANK = "Interface\\AddOns\\QuestAssistant\\Media\\Blank"
+local measure
+local function AlignRewards(fs, text)
+	if not text:find("\001", 1, true) then return text end
+	measure = measure or fs:GetParent():CreateFontString(nil, "BACKGROUND")
+	measure:Hide()
+	local file, size, flags = fs:GetFont()
+	if not file then return (text:gsub("\001", " ")) end
+	measure:SetFont(file, size, flags or "")
+	local function W(t)
+		measure:SetText(t)
+		return measure:GetStringWidth() or 0
+	end
+	local widest, widestNum = 0, 0
+	for label, num in text:gmatch("([^\n]-)\001([^\n]*)") do
+		widest = math.max(widest, W(label))
+		widestNum = math.max(widestNum, W(num))
+	end
+	local space = W("  ")
+	return (text:gsub("([^\n]-)\001([^\n]*)", function(label, num)
+		local pad = math.floor(widest - W(label) + space + widestNum - W(num) + 0.5)
+		return label .. "|T" .. BLANK .. ":1:" .. math.max(1, pad) .. "|t" .. num
+	end))
+end
+
 local function Rewards(id)
 	local lines = {}
 	local choices, fixed, money, logDesc = LogRewards(id)
@@ -184,7 +212,9 @@ local function Rewards(id)
 	local also = {}
 	for _, l in ipairs(fixed or {}) do also[#also + 1] = "   " .. l end
 	local xp = RewardXP(id, choices ~= nil)
-	if xp then also[#also + 1] = "   Experience: " .. Number(xp) end
+	-- All in the page's ink, no blue (user, 2026-12-13).
+	-- "\001": where AlignRewards lines the numbers up in one column.
+	if xp then also[#also + 1] = "   Experience:\001" .. Number(xp) end
 	if money and money > 0 then
 		-- Gold / silver / copper with coin icons, as the log shows it (not a raw copper sum).
 		local coins = (GetMoneyString and GetMoneyString(money)) or (GetCoinTextureString and GetCoinTextureString(money))
@@ -198,6 +228,26 @@ local function Rewards(id)
 		end
 		also[#also + 1] = "   " .. coins
 	end
+	-- Reputation (Questie's table), one line per faction (user, 2026-12-12).
+	local rep = ns.QModule and ns.QModule("QuestieReputation")
+	if rep and rep.GetReputationReward and rep.GetReputationRewardString then
+		local ok, pairs_ = pcall(rep.GetReputationReward, id)
+		local ok2, text = pcall(rep.GetReputationRewardString, ok and pairs_ or {})
+		if ok2 and type(text) == "string" and text ~= "" then
+			for part in text:gmatch("[^/]+") do
+				-- "+100 Thunder Bluff" as "Thunder Bluff: 100", the number
+				-- after the name as "Experience: 1,350" (user, 2026-12-12);
+				-- no "+" (user, 2026-12-13), a loss keeps its "-".
+				part = strtrim(part)
+				local num, faction = part:match("^([+-]?[%d,]+)%s+(.+)$")
+				if num then
+					also[#also + 1] = "   " .. faction .. ":\001" .. num:gsub("^%+", "")
+				else
+					also[#also + 1] = "   " .. part
+				end
+			end
+		end
+	end
 	if #also > 0 then
 		local head = (#lines > 0) and (_G.REWARD_ITEMS or "You will also receive:")
 			or (_G.REWARD_ITEMS_ONLY or "You will receive:")
@@ -207,6 +257,185 @@ local function Rewards(id)
 	-- No note about items and money for quests not in the log (user: the
 	-- rewards are already shown; the note only took room).
 	return table.concat(lines, "\n"), logDesc
+end
+
+-- ------------------------------------------------------------ status, where
+-- Under the title: where the quest stands for this character (user,
+-- 2026-12-12): in the log, ready, available, or what it still needs.
+local INK_GOOD, INK_LOG, INK_NO, INK_GREY = { 0.05, 0.38, 0.05 }, { 0.08, 0.18, 0.5 }, { 0.55, 0.08, 0.03 }, { 0.3, 0.27, 0.22 }
+local function Status(id)
+	if InLog(id) then
+		local info = ns.log and ns.log[id]
+		if info and info.complete then return "Ready to turn in", INK_GOOD end
+		return "In your quest log", INK_LOG
+	end
+	if ns.QuestDone and ns.QuestDone(id) then return "Completed", INK_GREY end
+	local qdb = QuestieDB()
+	if not (qdb and qdb.IsDoableVerbose) then return end
+	local ok, text, _, state = pcall(qdb.IsDoableVerbose, id, true, true)
+	if not ok then return end
+	local S = qdb.DoableStates or {}
+	if state == (S.AVAILABLE or 0) then return "Available", INK_GOOD end
+	-- "Required:" and a line with a cross for each thing still missing
+	-- (user, 2026-12-12: simpler than "Not yet: ... Finish first: ...").
+	local lines = {}
+	local okN, needs = pcall(ns.QuestNeeds or function() return {} end, id)
+	for _, n in ipairs(okN and needs or {}) do
+		for _, it in ipairs(n.items or { n.text }) do lines[#lines + 1] = it end
+	end
+	if #lines == 0 and type(text) == "string" and text ~= "" then lines[1] = text end
+	if #lines == 0 then return end
+	local X = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:0|t "
+	return "Required:\n" .. X .. table.concat(lines, "\n" .. X), INK_NO
+end
+
+local function Mod(name) return ns.QModule and ns.QModule(name) end
+
+-- The place to name for an NPC or object: in the zone you are in, its spawn
+-- nearest to you; else the zone with most of its spawns, its first one.
+-- { area, map, x, y } (no x, y: inside an instance).
+local function Spot(spawns)
+	if type(spawns) ~= "table" then return end
+	local zdb = Mod("ZoneDB")
+	local function UiMap(area)
+		if not (zdb and zdb.GetUiMapIdByAreaId) then return end
+		local m = ns.Try(zdb.GetUiMapIdByAreaId, zdb, area)
+		if not m and zdb.GetParentZoneId then
+			m = ns.Try(zdb.GetUiMapIdByAreaId, zdb, ns.Try(zdb.GetParentZoneId, zdb, area) or area)
+		end
+		return m
+	end
+	local here = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+	local px, py
+	if here and C_Map.GetPlayerMapPosition then
+		local pos = ns.Try(C_Map.GetPlayerMapPosition, here, "player")
+		if pos then
+			px, py = pos:GetXY()
+			if px then px, py = px * 100, py * 100 end
+		end
+	end
+	local near, nearD, most, mostN
+	for area, points in pairs(spawns) do
+		if type(area) == "number" and type(points) == "table" then
+			local map = UiMap(area)
+			local first
+			for _, pt in ipairs(points) do
+				if type(pt) == "table" and type(pt[1]) == "number" and pt[1] >= 0 and type(pt[2]) == "number" then
+					first = first or pt
+					if px and map and map == here then
+						local d = (pt[1] - px) ^ 2 + (pt[2] - py) ^ 2
+						if not nearD or d < nearD then near, nearD = { area = area, map = map, x = pt[1], y = pt[2] }, d end
+					end
+				end
+			end
+			if not mostN or #points > mostN then
+				mostN = #points
+				most = { area = area, map = map, x = first and first[1], y = first and first[2] }
+			end
+		end
+	end
+	return near or most
+end
+
+local function AreaName(area)
+	local name = C_Map and C_Map.GetAreaInfo and ns.Try(C_Map.GetAreaInfo, area)
+	return type(name) == "string" and name or ""
+end
+
+-- Who gives the quest and who takes it in, as lines for the page: { text,
+-- way = { map, x, y, note } }, and the other quests there: { text, quest }.
+local STAR = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:0|t"
+local function Where(id)
+	local qdb = QuestieDB()
+	if not qdb then return {} end
+	local lines = {}
+	local function Entity(kind, eid)
+		local q = kind == "npc" and qdb.QueryNPCSingle or qdb.QueryObjectSingle
+		if not q then return end
+		local name = ns.Try(q, eid, "name")
+		if type(name) ~= "string" then return end
+		return { kind = kind, id = eid, name = name, spot = Spot(ns.Try(q, eid, "spawns")),
+			starts = ns.Try(q, eid, "questStarts"), ends = ns.Try(q, eid, "questEnds") }
+	end
+	local by, fin = Query(id, "startedBy"), Query(id, "finishedBy")
+	local people, order = {}, {}
+	local function Add(kind, eid, role)
+		local key = kind .. eid
+		if not people[key] then
+			local e = Entity(kind, eid)
+			if not e then return end
+			people[key] = e
+			order[#order + 1] = e
+		end
+		people[key][role] = true
+	end
+	for i, kind in ipairs({ "npc", "object" }) do
+		local n = 0
+		for _, eid in pairs(type(by) == "table" and type(by[i]) == "table" and by[i] or {}) do
+			n = n + 1
+			if n <= 2 then Add(kind, eid, "gives") end
+		end
+		n = 0
+		for _, eid in pairs(type(fin) == "table" and type(fin[i]) == "table" and fin[i] or {}) do
+			n = n + 1
+			if n <= 2 then Add(kind, eid, "takes") end
+		end
+	end
+	-- An item that starts the quest: its name, no place.
+	for _, item in pairs(type(by) == "table" and type(by[3]) == "table" and by[3] or {}) do
+		local name = qdb.QueryItemSingle and ns.Try(qdb.QueryItemSingle, item, "name")
+		if type(name) == "string" then lines[#lines + 1] = { text = "Started by an item: |cff000000" .. name .. "|r" } end
+	end
+	local others = {}
+	for _, e in ipairs(order) do
+		local role = (e.gives and e.takes) and "Take and turn in" or e.gives and "Take" or "Turn in"
+		local where = ""
+		local sp = e.spot
+		if sp then
+			-- No coordinates: a click puts the star and the arrow there (user,
+			-- 2026-12-12: "why show them then?").
+			where = " - " .. AreaName(sp.area)
+		end
+		local line = { text = role .. ": |cff000000" .. e.name .. "|r|cff5a4a38" .. where .. "|r" }
+		if sp and sp.x and sp.map and ns.AddWayAt then
+			line.text = line.text .. "  " .. STAR
+			line.way = { sp.map, sp.x, sp.y, e.name }
+		end
+		lines[#lines + 1] = line
+		-- The other quests there: those you can take, those in your log to hand in.
+		local S = qdb.DoableStates or {}
+		for _, q in pairs(e.gives and type(e.starts) == "table" and e.starts or {}) do
+			if q ~= id and not others[q] and qdb.IsDoableVerbose then
+				local ok, _, _, state = pcall(qdb.IsDoableVerbose, q, true, true)
+				if ok and state == (S.AVAILABLE or 0) then others[q] = "take" end
+			end
+		end
+		for _, q in pairs(e.takes and type(e.ends) == "table" and e.ends or {}) do
+			if q ~= id and not others[q] and InLog(q) then others[q] = "hand" end
+		end
+	end
+	for _, what in ipairs({ { "take", "Also to take there:" }, { "hand", "Also turned in there:" } }) do
+		local list = {}
+		for q, k in pairs(others) do
+			if k == what[1] then list[#list + 1] = q end
+		end
+		table.sort(list, function(a, b)
+			local la, lb = tonumber(Query(a, "questLevel")) or 0, tonumber(Query(b, "questLevel")) or 0
+			if la ~= lb then return la < lb end
+			return a < b
+		end)
+		if #list > 0 then
+			lines[#lines + 1] = { text = "|cff5a4a38" .. what[2] .. "|r", gap = 4 }
+			for i = 1, math.min(5, #list) do
+				local q = list[i]
+				local lvl = tonumber(Query(q, "questLevel"))
+				lines[#lines + 1] = { text = "   " .. ((lvl and lvl > 0) and ("[" .. lvl .. "] ") or "") .. (QuestName(q) or ("Quest " .. q)),
+					quest = q }
+			end
+			if #list > 5 then lines[#lines + 1] = { text = ("   |cff5a4a38and %d more|r"):format(#list - 5) } end
+		end
+	end
+	return lines
 end
 
 local function Font(parent, template, r, g, b)
@@ -256,6 +485,10 @@ local function MakeBox()
 	content:SetSize(TEXT_W, 10)
 
 	box.title = Font(content, "QuestTitleFont", TITLE_R, TITLE_G, TITLE_B)
+	box.status = Font(content, "QuestFont", BODY_R, BODY_G, BODY_B)
+	box.whereHeader = Font(content, "QuestTitleFont", TITLE_R, TITLE_G, TITLE_B)
+	box.whereHeader:SetText("Where")
+	box.whereLines = {}
 	box.objectives = Font(content, "QuestFont", BODY_R, BODY_G, BODY_B)
 	box.descHeader = Font(content, "QuestTitleFont", TITLE_R, TITLE_G, TITLE_B)
 	box.descHeader:SetText(_G.QUEST_DESCRIPTION or "Description")
@@ -298,6 +531,64 @@ local function MakeBox()
 	box:SetScript("OnHide", function() edit:ClearFocus() end)
 	tinsert(UISpecialFrames, "QuestWowheadBox")
 	box:Hide()
+end
+
+-- A line of "Where": a button when it does something (a place: a /way mark
+-- there; a quest: its page), plain text otherwise.
+local function WhereLine(i)
+	local b = box.whereLines[i]
+	if b then return b end
+	b = CreateFrame("Button", nil, box.content)
+	b.text = Font(b, "QuestFont", BODY_R, BODY_G, BODY_B)
+	b.text:SetPoint("TOPLEFT")
+	b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+	b:SetScript("OnClick", function(self)
+		if self.way and ns.AddWayAt then
+			-- The star, the arrow, and the map on that zone with the star on
+			-- it (user, 2026-12-12: as Questie's "Show Map"). The page steps
+			-- aside for the map and opens again when it closes.
+			if ns.AddWayAt(self.way[1], self.way[2], self.way[3], self.way[4]) and ns.ShowMapAt then
+				local id, a, w = box.questId, box.placeBy, box.placeWhere
+				box:Hide()
+				ns.ShowMapAt(self.way[1], function()
+					if id and _G.QuestKillXP_ShowQuest then
+						_G.QuestKillXP_ShowQuest(id, (a and a:IsVisible()) and a or nil, w)
+					end
+				end)
+			end
+		elseif self.quest and _G.QuestKillXP_ShowQuest then
+			_G.QuestKillXP_ShowQuest(self.quest)
+		end
+	end)
+	b:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		if self.way then
+			GameTooltip:AddLine("Click: the map of this zone with a star here,", 1, 1, 1)
+			GameTooltip:AddLine("and the arrow with the distance to it (/way)", 1, 1, 1)
+			GameTooltip:AddLine("One star at a time: another line moves it,", 0.6, 0.6, 0.6)
+			GameTooltip:AddLine("this line again removes it", 0.6, 0.6, 0.6)
+		else
+			GameTooltip:AddLine("Click: open this quest", 1, 1, 1)
+		end
+		GameTooltip:Show()
+	end)
+	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	box.whereLines[i] = b
+	return b
+end
+
+local function FillWhere(lines)
+	local file, size, flags = box.desc:GetFont()
+	for i, l in ipairs(lines) do
+		local b = WhereLine(i)
+		if file then pcall(b.text.SetFont, b.text, file, size, flags or "") end
+		b.text:SetText(l.text)
+		b.way, b.quest, b.gap = l.way, l.quest, l.gap
+		b:EnableMouse((l.way or l.quest) and true or false)
+		b:Show()
+	end
+	for i = #lines + 1, #box.whereLines do box.whereLines[i]:Hide() end
+	box.whereHeader:SetShown(#lines > 0)
 end
 
 -- Look of the game's own quest log, read from its parts (nothing hardcoded):
@@ -370,6 +661,8 @@ local function CopyLogLook()
 	local head = box.headSrc or _G.QuestInfoDescriptionHeader
 	Like(box.title, box.headSrc or _G.QuestInfoTitleHeader, true)
 	Like(box.objectives, _G.QuestInfoObjectivesText, true)
+	Like(box.status, _G.QuestInfoObjectivesText)
+	Like(box.whereHeader, head, true)
 	Like(box.descHeader, head, true)
 	Like(box.desc, _G.QuestInfoDescriptionText, true)
 	-- The log's "Rewards" is light text on a dark band: its font, but our paper's ink.
@@ -402,8 +695,24 @@ local function Layout()
 		fs:SetPoint("TOPLEFT", box.content, "TOPLEFT", 0, -y)
 		y = y + fs:GetStringHeight() + (gap or 0)
 	end
-	Place(box.title, 10)
+	Place(box.title, 4)
+	Place(box.status, 10)
 	Place(box.objectives, 16)
+	Place(box.whereHeader, 6)
+	local any
+	for _, b in ipairs(box.whereLines) do
+		if b:IsShown() then
+			any = true
+			y = y + (b.gap or 0)
+			b.text:SetWidth(w)
+			local h = math.max(1, b.text:GetStringHeight())
+			b:SetSize(w, h)
+			b:ClearAllPoints()
+			b:SetPoint("TOPLEFT", box.content, "TOPLEFT", 0, -y)
+			y = y + h + 2
+		end
+	end
+	if any then y = y + 14 end
 	Place(box.descHeader, 8)
 	Place(box.desc, 16)
 	Place(box.rewardsHeader, 8)
@@ -448,14 +757,45 @@ local function PlaceBy(anchor, where)
 			where = "below"
 		end
 	end
-	local x, y
-	if where == "below" then
-		x, y = l * k, b * k - 2
-	else
-		x, y = r * k + 2, t * k
+	-- Never over the window it came from (user, 2026-12-12: the page, taller
+	-- with "Where", was pushed up over the chain panel by the screen's
+	-- bottom edge). Its size is known here (Show lays it out first): under
+	-- the anchor if it fits there, else beside it, else left of the whole
+	-- window; on the right or the left it may slide up or down, never over.
+	local bw, bh = box:GetWidth() or 0, box:GetHeight() or 0
+	local sk = UIParent:GetEffectiveScale() / box:GetEffectiveScale()
+	local screenW = UIParent:GetWidth() * sk
+	local rootL = (root ~= UIParent and root:GetLeft()) and root:GetLeft() * root:GetEffectiveScale() / box:GetEffectiveScale() or l * k
+	-- On the right, the windows it hangs from may step left to make room:
+	-- the table, its list, the chain panel and this page side by side
+	-- (user, 2026-12-12: the page was cut off by the screen's edge).
+	-- Not the world map (its quest list: MapZones.lua): that stays put.
+	local room = (root ~= UIParent and root ~= WorldMapFrame and not root.forMap) and math.max(0, rootL - 2) or 0
+	local below = { l * k, b * k - 2, (b * k - 2) - bh >= 0 }
+	local right = { r * k + 2, t * k, r * k + 2 + bw <= screenW + room, true }
+	local left = { rootL - 2 - bw, t * k, rootL - 2 - bw >= 0 }
+	local order = where == "below" and { below, right, left } or { right, left, below }
+	local x, y, shift = order[1][1], order[1][2], false
+	for _, c in ipairs(order) do
+		if c[3] then
+			x, y, shift = c[1], c[2], c[4]
+			break
+		end
+	end
+	-- The root's corner before any step left: x and y were worked out from
+	-- it (read again after the step, the page went back over its parent and
+	-- the screen's edge pushed it onto the chain panel: user, 2026-12-12).
+	local rl, rt = root:GetLeft(), root:GetTop()
+	local over = shift and (x + bw + 4 - screenW) or 0
+	if over > 0 and root ~= UIParent then
+		over = math.min(over, room)
+		local rk = box:GetEffectiveScale() / root:GetEffectiveScale()
+		if rl and rt then
+			root:ClearAllPoints()
+			root:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", rl - over * rk, rt)
+		end
 	end
 	box:ClearAllPoints()
-	local rl, rt = root:GetLeft(), root:GetTop()
 	if root ~= UIParent and rl and rt then
 		local rk = root:GetEffectiveScale() / box:GetEffectiveScale()
 		box:SetPoint("TOPLEFT", root, "TOPLEFT", x - rl * rk, y - rt * rk)
@@ -467,11 +807,19 @@ end
 -- anchor, where: see PlaceBy; without them the box stays where it was.
 local function Show(id, anchor, where)
 	if not box then MakeBox() end
-	if anchor then pcall(PlaceBy, anchor, where) end
-	box.fromList = anchor ~= nil
+	-- Placed once laid out (its height decides where it fits): below.
+	if anchor then
+		box.placeBy, box.placeWhere = anchor, where
+	elseif not box:IsShown() then
+		box.placeBy = nil
+	end
+	-- From a list: goes with it. A quest opened from this page's own lines
+	-- ("Also to take there") keeps what the page was.
+	if anchor then box.fromList = true elseif not box:IsShown() then box.fromList = false end
 	local name = QuestName(id)
 	local level = tonumber(Query(id, "questLevel"))
 	box.url = URL .. id
+	box.questId = id
 	box.title:SetText(((level and level > 0) and ("[" .. level .. "] ") or "") .. (name or "Quest"))
 
 	local objectives = Objectives(id)
@@ -485,13 +833,36 @@ local function Show(id, anchor, where)
 	box.rewards:SetShown(rewards ~= "")
 	box.rewardsHeader:SetShown(rewards ~= "")
 
+	local status, ink = Status(id)
+	box.status:SetText(status or "")
+	if ink then box.status:SetTextColor(ink[1], ink[2], ink[3]) end
+	box.status:SetShown(status ~= nil)
+
 	pcall(CopyLogLook)
+	-- Lined up in the font the log's look gave it.
+	local okA, aligned = pcall(AlignRewards, box.rewards, rewards)
+	box.rewards:SetText(okA and aligned or (rewards:gsub("\001", " ")))
+	local okW, where = pcall(Where, id)
+	if not okW and type(QuestAssistant_ReportError) == "function" then QuestAssistant_ReportError("quest page", where) end
+	FillWhere(okW and where or {})
 	box:Show()
 	box:Raise()
 	Layout()
+	local function Place()
+		local a = box.placeBy
+		if a and a:IsVisible() then pcall(PlaceBy, a, box.placeWhere) end
+	end
+	Place()
 	-- Lines with item / coin icons get their real height a frame later: fit again,
-	-- or the last reward line ran over the Wowhead label.
-	if C_Timer and C_Timer.After then C_Timer.After(0, function() if box:IsShown() then Layout() end end) end
+	-- or the last reward line ran over the Wowhead label; and placed again by it.
+	if C_Timer and C_Timer.After then
+		C_Timer.After(0, function()
+			if box:IsShown() then
+				Layout()
+				Place()
+			end
+		end)
+	end
 	box.edit:SetText(box.url)
 	box.edit:SetFocus()
 	box.edit:SetCursorPosition(0)

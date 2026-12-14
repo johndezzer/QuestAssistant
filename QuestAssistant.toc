@@ -6,6 +6,7 @@
 ## OptionalDeps: JohnDezzerAdventurerAssistant, Questie
 ## SavedVariables: QuestAssistantGlobal
 ## SavedVariablesPerCharacter: QuestAssistantDB
+## IconTexture: Interface\Icons\INV_Misc_Book_08
 ## X-Category: Quests
 ## X-License: MIT
 
@@ -20,4 +21,5 @@ ZoneQuests.lua
 QuestChain.lua
 Data\QuestDescriptions.lua
 QuestWowhead.lua
+MapZones.lua
 Intro.lua

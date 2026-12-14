@@ -1,5 +1,47 @@
 # Changelog
 
+## Unreleased
+
+- Less work in the background, nothing running while nothing changes:
+  - The tracker's XP column has no timer: it is redrawn only when the game's tracker or Questie's changes, on UI scale and Edit Mode changes, and when the mouse comes over the tracker or leaves it. The check for the mouse over the tracker does nothing while the mouse is still.
+  - A quest's XP from Questie is worked out once per level.
+  - The /way arrow is redrawn only when you move, turn or the mark changes.
+  - The world map's zone list does nothing while the mouse, the map and the side panels stay as they are.
+  - Own kills in a group: watched only in a group and only during a fight; solo nothing runs.
+  - The damage meter reads a fight only after it ends, until read; no timer between fights.
+  - The XP bar follows the mouse only while the mouse is on it.
+  - The once-a-second check for raised action bars is gone: raising them was turned off earlier.
+
+- A zone's "Not yet" group is folded every time: opened, it stays open only for that zone, until another zone shows or a /reload (it was kept open for good).
+- Quest page rewards: the numbers are right-aligned in one column, in the page's ink (no blue), and reputation has no "+" sign.
+- A zone's quest list keeps a chain's quests of one level together and in step order ("Sunken Treasure" 2, 3, 4, 5, 6; "Undamaged Venom Sac" before "Consult Master Gadrin"), and the order no longer shifts between refreshes.
+- In a group, the kill counts (a mob's tooltip "Killed", "All time", the drop rates) take only the mobs you or your pet fought, not the party's kills. Solo nothing changes.
+- A mob's tooltip no longer lists the quests already handed in that it counted for, only its all-time kills and XP, in one line without a label.
+- A quest is done when a later quest of its chain that needs it is done (a skipped breadcrumb, a step the server never marked): it leaves the zone's quest lists and counts in "Done".
+
+- Quests for you lists only your faction's quests again: the other faction's zones (Darkshore, Westfall... for the Horde) no longer show up.
+- The tables have their thin cell lines back.
+- Quest page: a status line under the title (in your log, ready to turn in, available, or what it still needs), a "Where" section with who gives and takes the quest, their zone and coordinates (click: a /way mark there), the other quests to take or hand in at the same place, and reputation in the rewards.
+- A "Where" line with a star: click it for the map of that zone with a star on the place, and the arrow with the distance to it. One star at a time; the same line again removes it. The quest page opens again when the map closes.
+- The arrow shows long distances in km.
+- Click a column's head in the zone table to sort by it (again: the other way round); the choice is kept. The "Zone" head sorts by name and no longer folds the table.
+- Elite quests are marked with the game's small golden elite dragon (the nameplate one) instead of the skull; a quest's only sign stands next to its name.
+- "In log" says "1 ready" / "3, 1 ready" for the quests done and waiting to be turned in (was "(1✓)").
+- The quest lists, the zone hover and the chain panel keep one sign column when no quest has both signs, none when no quest has any.
+- The chain panel shows only for a quest in a chain (not for a dungeon quest on its own).
+- "Not yet" quests no longer show their reason in a column: hover one for what it waits for (pre-quests, level, reputation...), left of the list.
+- The zone's quest list: a chain quest shows its step ("2 / 4"); a chain's later steps are left out of "Not yet" while one of its quests is listed or in the log; a long note on one line no longer cuts the other names.
+- The world map: the zone the mouse rests on (or the one the map shows, or yours on the continent) gets its quest list beside the map: a bar of the zone's quests done with the XP inside, "Not yet" folded, holding every quest of the zone still to do at any level (hover: why, or "outside your levels"); hover a quest for its chain, click for its page.
+- A search box in the zone's quest list (in place of the hint): the list narrows to the quests whose name has the text.
+- The zone table's numbers are all one colour (white); green stays for "ready to turn in" and "all done".
+- The windows beside the table sit closer to it, and short ones no longer show the frame's edges sticking out above and below.
+- With the table, the quest list and the chain panel open, the quest page no longer runs off the screen: the windows step left to make room.
+- No more "A frame is lacking the GetIconScale function" errors from Questie about our stars.
+- A zone's quest list has a "Not yet" group (folded at first): quests you can do once something is done, with the reason on the right.
+- The zone table has two new columns: XP (from the quests listed) and Done (the zone's quests done / all for you, any level). "In log" shows how many can be handed in now.
+- The chain panel shows the quest's step in its title bar, "Step 5 / 6".
+- The windows have one plain background colour, and the main window a round portrait with the addon's icon, as Questie's Journey.
+
 ## 0.5.0
 
 - Quest Assistant is now its own addon, split out of John Dezzer's Adventurer Assistant.

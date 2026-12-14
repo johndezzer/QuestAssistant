@@ -533,12 +533,29 @@ local function QuestRewardXP(q)
 		local g = GameRewardXP(q)
 		if g then return g end
 	end
-	local L = _G.QuestieLoader
-	local qxp = L and L._modules and L._modules.QuestXP
-	if qxp and type(qxp.GetQuestLogRewardXP) == "function" then
-		local ok, xp = pcall(qxp.GetQuestLogRewardXP, qxp, q, false)
-		if ok and tonumber(xp) and xp > 0 then return xp end
+	-- Questie's number, once per quest and level (user, 2026-12-13: "counted
+	-- already, why count it again"): the tracker asked for it every tick.
+	-- A field of ns: this file's main chunk is at Lua's 200-locals limit.
+	local lvl = UnitLevel("player")
+	local cache = ns.questieXP
+	if not cache or cache.level ~= lvl then
+		cache = { level = lvl, xp = {} }
+		ns.questieXP = cache
 	end
+	local c = cache.xp[q]
+	if c == nil then
+		c = false
+		local L = _G.QuestieLoader
+		local qxp = L and L._modules and L._modules.QuestXP
+		if qxp and type(qxp.GetQuestLogRewardXP) == "function" then
+			local ok, xp = pcall(qxp.GetQuestLogRewardXP, qxp, q, false)
+			if ok and tonumber(xp) and xp > 0 then c = xp end
+		end
+		-- "None" kept only once Questie has built its data (a few seconds
+		-- after login); before that it is asked again.
+		if c or (_G.Questie and _G.Questie.started) then cache.xp[q] = c end
+	end
+	if c then return c end
 	if log[q] then return GameRewardXP(q) end
 end
 
@@ -1533,16 +1550,28 @@ local function MakeKillBar()
 	-- the table.
 	killBar:SetAlpha(0)
 	-- The table: only on a right-click (user, 2026-11-29), not on hover.
-	killBar:SetScript("OnEnter", function(self) self:SetAlpha(1) end)
-	killBar:SetScript("OnLeave", function(self) self:SetAlpha(0) HideStatsTooltip() end)
-	-- The colour under the cursor is lit in the tooltip: follow the cursor.
-	killBar:SetScript("OnUpdate", function(self, elapsed)
-		if not (tip and tip:IsShown() and self:IsMouseOver()) then return end
+	-- The colour under the cursor is lit in the tooltip: follow the cursor,
+	-- only while the mouse is on the bar and only when it moved (user,
+	-- 2026-12-13: not every frame for nothing).
+	local function Follow(self, elapsed)
+		if not (tip and tip:IsShown()) then return end
 		self.tipAt = (self.tipAt or 0) + elapsed
-		if self.tipAt > 0.15 then
-			self.tipAt = 0
-			StatsTooltip(self)
-		end
+		if self.tipAt <= 0.15 then return end
+		self.tipAt = 0
+		local x, y = GetCursorPosition()
+		if x == self.tipX and y == self.tipY then return end
+		self.tipX, self.tipY = x, y
+		StatsTooltip(self)
+	end
+	killBar:SetScript("OnEnter", function(self)
+		self:SetAlpha(1)
+		self.tipX, self.tipY = nil, nil
+		self:SetScript("OnUpdate", Follow)
+	end)
+	killBar:SetScript("OnLeave", function(self)
+		self:SetAlpha(0)
+		self:SetScript("OnUpdate", nil)
+		HideStatsTooltip()
 	end)
 	killBar:SetScript("OnMouseUp", function(_, button)
 		if button == "LeftButton" then ToggleStats()
@@ -1553,15 +1582,9 @@ local function MakeKillBar()
 	killBar:Hide()
 	PlaceKillBar()
 	UpdateKillBar()
-	-- Buttons left unmoved by a fight, or put back by the game: raise again.
-	if C_Timer.NewTicker then
-		C_Timer.NewTicker(1, function()
-			if RaiseTick() then
-				pcall(PlaceKillBar)
-				pcall(UpdateKillBar)
-			end
-		end)
-	end
+	-- No ticker to raise the buttons again: raising them is off (PlaceKillBar,
+	-- 2026-11-28), so nothing is ever raised (user, 2026-12-13: a check every
+	-- second for nothing).
 end
 
 local function AddKillXP(amount)
@@ -1823,27 +1846,8 @@ local function AddDropForecast(tooltip, data)
 	local function AllTime()
 		local key = Key(name)
 		if not key then return end
-		-- Quests no longer in the log (handed in) whose mobs include this
-		-- one: their whole count since the addon exists.
-		-- The quest's count is what its mobs gave while it was open: it stops
-		-- at hand-in. "All time" is this mob's own count and keeps growing.
-		-- Per handed-in quest: only THIS mob's part of it (rec.byMob, kept
-		-- since 2026-11-26 evening); the quest's whole count spans all its mob
-		-- kinds and read as bigger than the mob's "All time". Older kills have
-		-- no such split, so a quest without one has no row here.
-		local rows = {}
-		for q, rec in pairs(DB.quests or {}) do
-			local b = not log[q] and type(rec.byMob) == "table" and rec.byMob[key]
-			if type(b) == "table" and (b.kills or 0) > 0 then
-				local title = rec.title or Try(C_QuestLog.GetTitleForQuestID, q)
-				if not title then
-					local qdb = QModule("QuestieDB")
-					title = qdb and Try(qdb.QueryQuestSingle, q, "name")
-				end
-				rows[#rows + 1] = { label = (title or ("Quest " .. q)) .. ":",
-					kills = Num(b.kills) .. " |cff999999kills,|r", xp = Num(b.xp or 0) .. " |cff999999XP|r" }
-			end
-		end
+		-- One line, no label: kills and XP (user: no quest names after
+		-- hand-in, no "All time" word).
 		-- All time = this mob's own count (kept since the per-mob counter came,
 		-- on quest or not) + the quests counted before that counter existed
 		-- (their kills are in no per-mob count, so nothing is counted twice).
@@ -1856,16 +1860,7 @@ local function AddDropForecast(tooltip, data)
 			end
 		end
 		if allK > 0 then
-			rows[#rows + 1] = { label = "All time:",
-				kills = Num(allK) .. " |cff999999kills,|r", xp = Num(allX) .. " |cff999999XP|r" }
-		end
-		local w1, w2 = 0, 0
-		for _, l in ipairs(rows) do
-			w1 = math.max(w1, TextWidth(l.label))
-			w2 = math.max(w2, TextWidth(l.kills))
-		end
-		for _, l in ipairs(rows) do
-			tooltip:AddLine("   |cff999999" .. PadTo(l.label, w1) .. "|r " .. PadTo(l.kills, w2) .. " " .. l.xp, 1, 1, 1)
+			tooltip:AddLine("   " .. Num(allK) .. " |cff999999kills,|r " .. Num(allX) .. " |cff999999XP|r", 1, 1, 1)
 		end
 	end
 
@@ -2226,12 +2221,97 @@ function RefreshSoon()
 	end)
 end
 
+-- Own kills only (user, 2026-12-12): in a group the XP line "<mob> dies,
+-- you gain N experience" comes for the party's kills too, and those went
+-- into the kill counts. The combat log is closed on this client, so: the
+-- mobs this character (or its pet) fought, from their threat lists, the
+-- target and its own casts. A kill line counts as ours when such a mob of
+-- that name was seen; solo every kill line is ours.
+do
+	local engaged = {}   -- [guid, or name when unreadable] = { key = mob name, t = time }
+	local TOKENS = { "target", "focus", "mouseover", "pettarget", "targettarget" }
+	local function Mark(unit, cast)
+		if not Plain(Try(UnitExists, unit)) or Plain(Try(UnitIsPlayer, unit)) then return end
+		if not Plain(Try(UnitCanAttack, "player", unit)) then return end
+		if not cast and UnitThreatSituation then
+			local me = Plain(Try(UnitThreatSituation, "player", unit))
+			local pet = Plain(Try(UnitExists, "pet")) and Plain(Try(UnitThreatSituation, "pet", unit))
+			if me == nil and not pet then return end
+		elseif not cast then
+			return
+		end
+		local key = Key(Try(UnitName, unit))
+		if not key then return end
+		engaged[Plain(Try(UnitGUID, unit)) or key] = { key = key, t = Clock() }
+	end
+	local function Scan()
+		for _, u in ipairs(TOKENS) do Mark(u) end
+		for i = 1, 40 do
+			local u = "nameplate" .. i
+			if Plain(Try(UnitExists, u)) then Mark(u) end
+		end
+	end
+	local function InGroup()
+		if IsInGroup then return Plain(Try(IsInGroup)) and true or false end
+		return ((tonumber(Plain(Try(GetNumGroupMembers))) or 0) > 0)
+	end
+	function ns.OwnKill(name)
+		if not InGroup() then return true end
+		local key = Key(name)
+		if not key then return false end
+		local now = Clock()
+		local best, bestT
+		for id, e in pairs(engaged) do
+			if now - e.t > 300 then
+				engaged[id] = nil
+			elseif e.key == key and (not bestT or e.t < bestT) then
+				best, bestT = id, e.t
+			end
+		end
+		if best then engaged[best] = nil return true end
+		return false
+	end
+	local f = CreateFrame("Frame")
+	for _, e in ipairs({ "UNIT_THREAT_LIST_UPDATE", "PLAYER_TARGET_CHANGED", "UNIT_SPELLCAST_SUCCEEDED", "PLAYER_REGEN_DISABLED" }) do
+		pcall(f.RegisterEvent, f, e)
+	end
+	-- Solo every kill line is ours (OwnKill): nothing to watch (user,
+	-- 2026-12-13: nothing running that is not needed). In a group, in a
+	-- fight: a look twice a second (a mob on our threat list), only while
+	-- the fight lasts.
+	local ticker
+	local function Fighting()
+		return Plain(Try(UnitAffectingCombat, "player")) or Plain(Try(UnitAffectingCombat, "pet"))
+	end
+	f:SetScript("OnEvent", function(_, event, unit)
+		if not InGroup() then return end
+		if event == "UNIT_THREAT_LIST_UPDATE" then
+			if type(unit) == "string" then pcall(Mark, unit) end
+		elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+			-- Its own (or its pet's) spell at a hostile target: fought.
+			if unit == "player" then pcall(Mark, "target", true)
+			elseif unit == "pet" then pcall(Mark, "pettarget", true) end
+		else
+			pcall(Scan)
+			if event == "PLAYER_REGEN_DISABLED" and not ticker and C_Timer and C_Timer.NewTicker then
+				ticker = C_Timer.NewTicker(0.5, function()
+					if Fighting() and InGroup() then pcall(Scan) return end
+					ticker:Cancel()
+					ticker = nil
+				end)
+			end
+		end
+	end)
+end
+
 local function OnXP(text)
 	text = Plain(text)
 	if type(text) ~= "string" then return end
 	local name, amount = ParseXP(text)
 	if not amount then return end
 	OnKillLine(amount)
+	-- A party member's kill: the XP is ours (the bar), the kill is not.
+	if ns.OwnKill and not ns.OwnKill(name) then return end
 	LearnMobXP(name, amount, text)
 	local key = Key(name)
 	if not key then return end
@@ -2360,18 +2440,13 @@ ev:SetScript("OnEvent", function(self, event, ...)
 			"PLAYER_REGEN_ENABLED", "UNIT_PET", "LOOT_OPENED" }) do
 			pcall(self.RegisterEvent, self, e)
 		end
-		-- After a fight: read it from the meter (retried until readable).
-		if C_Timer.NewTicker then
-			C_Timer.NewTicker(0.5, function()
-				if ns.DamageTick then ns.DamageTick() end
-			end)
-		end
+		-- After a fight: read from the meter by Damage.lua (DamageFightOver),
+		-- no timer between fights.
 		-- The XP bar may not be laid out yet at login: look again.
 		C_Timer.After(2, function() xpBar = nil; PlaceKillBar(); UpdateKillBar() end)
 		C_Timer.After(10, function() if not xpBar then PlaceKillBar() UpdateKillBar() end end)
 		C_Timer.After(3, RefreshSoon)
-		-- The tracker lays itself out on its own: follow it twice a second.
-		if C_Timer.NewTicker then C_Timer.NewTicker(0.5, function() pcall(UpdateTrackerXP) end) end
+		-- The tracker's own changes: followed by Tracker.lua (no timer).
 		-- Questie builds its data a few seconds after login.
 		C_Timer.After(15, RefreshSoon)
 	elseif event == "CHAT_MSG_COMBAT_XP_GAIN" then

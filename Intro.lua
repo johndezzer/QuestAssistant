@@ -157,7 +157,7 @@ local STEPS = {
 	{ title = "Quests for you",
 	  target = function() return Visible(MinimapButton()) end,
 	  text = Gold("Where to quest next?") .. "\n"
-		.. Icon("Interface\\Icons\\INV_Scroll_03") .. "  This button opens " .. White("Quests for you") .. ":\n"
+		.. Icon("Interface\\Icons\\INV_Misc_Book_08") .. "  This button opens " .. White("Quests for you") .. ":\n"
 		.. "zones and dungeons with quests for your level." },
 	{ title = "Quests for you", zones = true,
 	  enter = function()

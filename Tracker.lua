@@ -1095,16 +1095,22 @@ end -- do (tracker order)
 -- ------------------------------------------------------------ for QuestKillXP.lua
 ns.UpdateTrackerXP, ns.SortTracker = UpdateTrackerXP, SortTracker
 
--- Mouse over the tracker or not (our look only then): checked 10 times a second.
+-- Mouse over the tracker or not (our look only then): checked 10 times a second,
+-- and only when the mouse moved (user, 2026-12-13: "the cursor did not move,
+-- why check anything").
 do
 	local poll, wait = CreateFrame("Frame"), 0
+	local lastX, lastY        -- the cursor at the last check
 	poll:SetScript("OnUpdate", function(_, elapsed)
 		wait = wait + elapsed
 		if wait < 0.1 then return end
 		wait = 0
+		local cx, cy = GetCursorPosition()
+		if cx == lastX and cy == lastY and not gripSizing then return end
+		lastX, lastY = cx, cy
 		local inside = gripSizing   -- dragging the grip: still over the tracker
 		if not inside and not DB.trackerAlways and trackArea then
-			local x, y = GetCursorPosition()
+			local x, y = cx, cy
 			local s = UIParent:GetEffectiveScale()
 			x, y = x / s, y / s
 			local a = trackArea
@@ -1114,5 +1120,67 @@ do
 			trackHover = inside
 			pcall(UpdateTrackerXP)
 		end
+	end)
+end
+
+-- The column follows the tracker only when the tracker changed (user,
+-- 2026-12-13: "why update it every second"), no timer: the game's tracker
+-- marks itself dirty (MarkDirty) for every change and lays itself out a
+-- frame later; Questie's runs its Update, Collapse, Expand. Ours then, once,
+-- a moment after. A MarkDirty our own update causes is not followed.
+do
+	local pending, running = false, false
+	local function Soon()
+		if pending or running then return end
+		pending = true
+		C_Timer.After(0.1, function()
+			pending = false
+			running = true
+			pcall(UpdateTrackerXP)
+			running = false
+		end)
+	end
+	ns.TrackerChanged = Soon
+	local hooked = false
+	local game = _G.ObjectiveTrackerFrame
+	if game and hooksecurefunc then
+		if type(game.MarkDirty) == "function" then
+			hooksecurefunc(game, "MarkDirty", Soon)
+			hooked = true
+		end
+		game:HookScript("OnShow", Soon)
+		game:HookScript("OnHide", Soon)
+	end
+	local questieHooked = false
+	local function HookQuestie()
+		if questieHooked then return true end
+		local L = _G.QuestieLoader
+		local qt = L and L._modules and L._modules.QuestieTracker
+		if not (qt and type(qt.Update) == "function") then return false end
+		for _, name in ipairs({ "Update", "Collapse", "Expand" }) do
+			if type(qt[name]) == "function" then hooksecurefunc(qt, name, Soon) end
+		end
+		questieHooked = true
+		return true
+	end
+	local ev = CreateFrame("Frame")
+	for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "UI_SCALE_CHANGED",
+		"DISPLAY_SIZE_CHANGED", "EDIT_MODE_LAYOUTS_UPDATED" }) do
+		pcall(ev.RegisterEvent, ev, e)
+	end
+	ev:SetScript("OnEvent", function(_, event)
+		if event == "PLAYER_LOGIN" then
+			-- Questie's modules are made at its load; its tracker a little later.
+			local tries = 0
+			local function Try()
+				tries = tries + 1
+				if not HookQuestie() and tries < 30 then C_Timer.After(1, Try) end
+			end
+			Try()
+			-- Neither tracker can be followed (another client): once a
+			-- second, as before.
+			if not hooked then C_Timer.NewTicker(1, function() pcall(UpdateTrackerXP) end) end
+		end
+		Soon()
 	end)
 end
