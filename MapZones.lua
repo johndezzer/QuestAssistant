@@ -321,3 +321,50 @@ else
 		end
 	end)
 end
+
+-- The map's side tabs (these and Recipe Assistant's, RecipeAssistantMapTab)
+-- lay over the game's popups (user, 2026-12-14: "Abandon quest?" under the
+-- tabs with the map open). While a popup is up they go one strata under it,
+-- and back when it closes.
+do
+	local ORDER = { "BACKGROUND", "LOW", "MEDIUM", "HIGH", "DIALOG", "FULLSCREEN", "FULLSCREEN_DIALOG", "TOOLTIP" }
+	local saved = {}
+	local function Under(s)
+		for i, v in ipairs(ORDER) do if v == s then return ORDER[math.max(1, i - 1)] end end
+		return "HIGH"
+	end
+	local function Popup()
+		for i = 1, (STATICPOPUP_NUMDIALOGS or 4) do
+			local p = _G["StaticPopup" .. i]
+			if p and p:IsShown() then return p end
+		end
+	end
+	local function Tabs()
+		local out = {}
+		if tabs then for _, t in pairs(tabs) do out[#out + 1] = t end end
+		if _G.RecipeAssistantMapTab then out[#out + 1] = _G.RecipeAssistantMapTab end
+		return out
+	end
+	local function Update()
+		local p = Popup()
+		for _, t in ipairs(Tabs()) do
+			if p then
+				if not saved[t] then saved[t] = t:GetFrameStrata() end
+				local want = Under(p:GetFrameStrata())
+				if t:GetFrameStrata() ~= want then t:SetFrameStrata(want) end
+			elseif saved[t] then
+				t:SetFrameStrata(saved[t])
+				saved[t] = nil
+			end
+		end
+	end
+	local function Soon() if C_Timer then C_Timer.After(0, function() pcall(Update) end) end end
+	local w = CreateFrame("Frame")
+	w:RegisterEvent("PLAYER_LOGIN")
+	w:SetScript("OnEvent", function()
+		for i = 1, (STATICPOPUP_NUMDIALOGS or 4) do
+			local p = _G["StaticPopup" .. i]
+			if p then p:HookScript("OnShow", Soon) p:HookScript("OnHide", Soon) end
+		end
+	end)
+end
