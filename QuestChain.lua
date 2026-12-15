@@ -789,10 +789,16 @@ function ns.ShowQuestChain(line, q, inDungeonList, list, now)
 	end
 	panel.owner, panel.quest, panel.away = line, q, 0
 	Place(list)
+	-- FULLSCREEN_DIALOG only while the world map is up (its quest list is
+	-- there); else DIALOG, so the game's popups lie over it (user,
+	-- 2026-12-14: "Abandon quest?" lay under the panel).
+	local strata = (WorldMapFrame and WorldMapFrame:IsShown()) and "FULLSCREEN_DIALOG" or "DIALOG"
+	if panel:GetFrameStrata() ~= strata then panel:SetFrameStrata(strata) end
 	panel:Show()
 	-- Over the map's side tabs (MapZones.lua, the same strata) while it is up
-	-- (user, 2026-12-13: the tabs lay over its rows).
-	panel:Raise()
+	-- (user, 2026-12-13: the tabs lay over its rows). Only then: elsewhere a
+	-- raise would put it over a popup open under it.
+	if strata == "FULLSCREEN_DIALOG" then panel:Raise() end
 end
 
 function ns.HideQuestChain()
