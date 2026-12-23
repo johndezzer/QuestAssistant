@@ -2143,6 +2143,10 @@ local function MakeOptions()
 	Card("grip", "Resize grip", "Tracker: a grip in its corner. Drag: height. Right-click: back to normal.",
 		function() return not DB.noTrackerGrip end,
 		function(v) DB.noTrackerGrip = not v; UpdateTrackerXP() end, xpCol)
+	-- The quest log's sections (LogSections.lua): read when the log is next laid out.
+	Card({ icon = "Interface\\Icons\\INV_Misc_Book_08" }, "Quest log sections", "Quest log: zones, dungeons, your class and professions apart. Click a section to fold it.",
+		function() return not DB.noLogSections end,
+		function(v) DB.noLogSections = not v end)
 
 	local rows = math.ceil(#cards / COLS)
 	local reset = CreateFrame("Button", nil, body, "UIPanelButtonTemplate")
@@ -2216,6 +2220,7 @@ function RefreshSoon()
 		Refresh()
 		UpdatePanel()
 		UpdateKillBar()   -- ready quests may have changed
+		if ns.UpdateLogXP then ns.UpdateLogXP() end   -- the quest log's XP column (LogSections.lua)
 		local ok, err = pcall(SortTracker)
 		if not ok and type(QuestAssistant_ReportError) == "function" then QuestAssistant_ReportError("tracker order", err) end
 	end)
@@ -2482,6 +2487,11 @@ end)
 -- ------------------------------------------------------------ shared
 -- Helpers the other files of this addon use (they load after this one).
 ns.Plain, ns.Num, ns.Try, ns.QModule = Plain, Num, Try, QModule
+-- Questie has loaded all of its data. For some seconds after a login or a
+-- /reload it gives quests but does not know your race yet: every quest was
+-- "not yours", and that was kept until the next /reload (user, 2026-12-24:
+-- no "Not yet", no "Done", no chain steps in the zone's list).
+function ns.QuestieReady() return _G.Questie and _G.Questie.started and true or false end
 ns.StartHandDrag, ns.StopHandDrag = StartHandDrag, StopHandDrag
 ns.log, ns.QuestRewardXP = log, QuestRewardXP
 -- For the intro: the XP bar's tooltip shown (true) or hidden, as on hover.

@@ -31,8 +31,8 @@ quests there are for a group.
 
 **How it's solved:** the scroll button by the minimap opens *Quests for
 you*: every zone and dungeon with quests for your level, lowest first. Each
-row shows the level range, how many quests there are, how many are in your
-log (and how many are ready to hand in), the XP they give and how much of
+row shows the level range, how many quests there are, how many you have
+taken (and, in green, how many are ready to hand in), the XP they give and how much of
 the zone you've already done. Click a column head to sort by it.
 
 - **A zone's quest list.** Click a zone to see its quests. Steps of one
@@ -72,6 +72,9 @@ the game's quest log:
 - a Wowhead link at the bottom, already selected: Ctrl+C and paste it in
   your browser (the game doesn't let addons open one). The quest log gets a
   Wowhead button next to the title too.
+
+In a zone's quest list, Shift-click a quest to put its link in the chat
+line, or right-click it to share it with your group.
 
 ### How much XP is waiting
 

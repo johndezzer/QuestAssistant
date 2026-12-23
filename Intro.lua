@@ -192,7 +192,7 @@ local STEPS = {
 			.. Gold("Click") .. " a zone: its quests open beside the list.\n"
 			.. DOT .. Mark("elite") .. " an elite (group) quest\n"
 			.. DOT .. Mark("dungeon") .. " a dungeon quest, or a chain that leads to one\n\n"
-			.. Grey("\"in log\": you already have that quest. A dungeon's own list has no signs.")
+			.. Grey("\"taken\": you already have that quest. A dungeon's own list has no signs.")
 	  end },
 	{ title = "Quest chains", zones = true,
 	  enter = function() if ns.ShowFirstChain then ns.ShowFirstChain(true) end end,

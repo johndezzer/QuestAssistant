@@ -360,6 +360,7 @@ end
 
 local function CollectQuestZones()
 	DB.zoneDiag = nil   -- the one-off record of Questie's refusals (2026-11-28), no longer kept
+	if not ns.QuestieReady() then return nil end
 	local qdb, zdb = QModule("QuestieDB"), QModule("ZoneDB")
 	if not (qdb and zdb and type(qdb.QuestPointers) == "table" and qdb.QueryQuestSingle and qdb.IsDoable
 		and zdb.GetParentZoneId and zdb.IsDungeonZone) then return nil end
@@ -478,7 +479,7 @@ end
 -- The hover preview of a zone's quests: a small table beside the list (defined below RowGrid).
 local ZoneRowTip, ZoneTipHide
 
--- The table's columns, in x from the list's left edge (ZT_W wide): zone | levels | quests | XP | elite | dungeon | in log | done.
+-- The table's columns, in x from the list's left edge (ZT_W wide): zone | levels | quests | XP | elite | dungeon | taken | done.
 -- XP: of the zone's quests for you; done: of all its quests for you, any level (user, 2026-12-12).
 -- Elite and dungeon: how many of the zone's quests for you are elite or in a dungeon (user, 2026-12-05).
 -- Sizes and grid as the Experience window (user, 2026-11-28; drawn 1.5x before).
@@ -507,6 +508,10 @@ end
 -- The tables' cell lines (rows, columns, edges), 1 px. Tried without them
 -- (user, 2026-12-08), back again (user, 2026-12-12). Alpha 0 hides them.
 local ZT_LINE = { 0.6, 0.45, 0.15, 0.45 }
+-- A quest you have taken, in its own column of the lists (user, 2026-12-20:
+-- "in log" read as nonsense, "accepted" not wanted either, and it stood
+-- off to the side, not in a column).
+local TAKEN = "taken"
 
 -- Thin vertical lines on the column borders and both edges of a row (or the header).
 local function ColumnLines(f)
@@ -735,7 +740,13 @@ local function TipRow(i)
 	r.text:SetWordWrap(false)
 	r.log = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	r.log:SetPoint("RIGHT", -4, 0)
+	r.log:SetJustifyH("CENTER")
 	r.log:SetTextColor(0.75, 0.75, 0.75)
+	-- The line before the "taken" column.
+	r.div = r:CreateTexture(nil, "BORDER")
+	r.div:SetColorTexture(unpack(ZT_LINE))
+	r.div:SetWidth(1)
+	r.div:Hide()
 	zoneTip.rows[i] = r
 	return r
 end
@@ -817,7 +828,7 @@ function ns.FillZoneTip(z, hint, owner)
 			if ns.MarksAt then ns.MarksAt(r.elite, r.dungeon, slots, 2) end
 		end
 		r.text:SetText(LevelHex(q.level, q.id) .. "[" .. q.level .. "] " .. q.name .. "|r")
-		r.log:SetText(q.taken and "in log" or "")
+		r.log:SetText(q.taken and TAKEN or "")
 		r.band:SetShown(q.taken and true or false)
 		r.stripe:SetShown(i % 2 == 0 and not q.taken)
 		r:Show()
@@ -843,11 +854,26 @@ function ns.FillZoneTip(z, hint, owner)
 		textW = math.max(textW, TextW(zoneTip.rows[i].text))
 		logW = math.max(logW, TextW(zoneTip.rows[i].log))
 	end
-	local reserve = logW > 0 and (logW + 10) or 6
+	-- "taken" in a column of its own: as wide as it, its line on every
+	-- row, taken or not (user, 2026-12-20).
+	local colW = logW > 0 and (logW + 12) or 0
+	local reserve = logW > 0 and (colW + 10) or 6
 	local W = textX + textW + reserve + 16
 	W = math.max(W, 14 + TextW(zoneTip.title) + 14, (hint and TextW(zoneTip.hint) + 20 or 0))
 	W = math.min(math.ceil(W), QL_W_MAX)
-	for i = 1, shown do zoneTip.rows[i].text:SetPoint("RIGHT", -reserve, 0) end
+	for i = 1, shown do
+		local r = zoneTip.rows[i]
+		r.text:SetPoint("RIGHT", -reserve, 0)
+		r.log:SetWidth(colW > 0 and colW or 1)
+		r.div:ClearAllPoints()
+		if colW > 0 then
+			r.div:SetPoint("TOPRIGHT", r, "TOPRIGHT", -(4 + colW + 2), 0)
+			r.div:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", -(4 + colW + 2), 0)
+			r.div:Show()
+		else
+			r.div:Hide()
+		end
+	end
 	zoneTip:SetWidth(W)
 	zoneTip.title:SetWidth(W - 28)
 	zoneTip:SetHeight(math.max(top + math.max(1, shown) * ZT_ROW + 10, ns.LookMinHeight(zoneTip)))
@@ -894,6 +920,7 @@ local FillZoneQuests   -- below; the search box refills the list
 local function MakeZoneQuests(parent, forMap)
 	local p = CreateFrame("Frame", nil, parent or zoneWin, BackdropTemplateMixin and "BackdropTemplate" or nil)
 	p.forMap = forMap
+	p.headH = forMap and 24 or QL_LINE   -- a group head's height
 	-- Under the title: (the map) the progress bar
 	-- of all the zone's quests for you done, the XP to get inside it (user,
 	-- 2026-12-12: "not everything on one line"); then the search box.
@@ -1005,7 +1032,7 @@ local function QuestHead(p, i)
 	local h = p.heads[i]
 	if h then return h end
 	h = CreateFrame("Button", nil, p.content)
-	h:SetHeight(QL_LINE)
+	h:SetHeight(p.headH)
 	h:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
 	local bg = h:CreateTexture(nil, "BACKGROUND")
 	bg:SetAllPoints(h)
@@ -1015,6 +1042,15 @@ local function QuestHead(p, i)
 	h.fold:SetPoint("LEFT", 3, 0)
 	h.text = h:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	h.text:SetPoint("LEFT", 20, 0)
+	-- On the map as large as the quest log's sections beside it
+	-- (LogSections.lua; user, 2026-12-24).
+	if p.forMap then
+		for _, t in ipairs({ h.fold, h.text }) do
+			t:SetFontObject("GameFontNormalLarge")
+			local file, size, flags = t:GetFont()
+			if file and size then t:SetFont(file, size + 2, flags) end
+		end
+	end
 	h:SetScript("OnClick", function(self)
 		if self.key == "qSoonOpen" then
 			p.soonOpen = not p.soonOpen or nil
@@ -1026,6 +1062,69 @@ local function QuestHead(p, i)
 	end)
 	p.heads[i] = h
 	return h
+end
+
+-- A quest's line in your log, or nil.
+local function LogIndex(q)
+	if GetQuestLogIndexByID then
+		local ok, i = pcall(GetQuestLogIndexByID, q)
+		if ok and type(i) == "number" and i > 0 then return i end
+	end
+	if C_QuestLog and C_QuestLog.GetLogIndexForQuestID then
+		local ok, i = pcall(C_QuestLog.GetLogIndexForQuestID, q)
+		if ok and type(i) == "number" and i > 0 then return i end
+	end
+end
+
+-- Runs f with the quest selected in your log (the game's share reads the
+-- selection), then puts your own selection back.
+local function WithSelected(q, f)
+	local i = LogIndex(q)
+	if not (i and GetQuestLogSelection and SelectQuestLogEntry) then return end
+	local prev = GetQuestLogSelection()
+	SelectQuestLogEntry(i)
+	local ok, v = pcall(f)
+	if type(prev) == "number" then pcall(SelectQuestLogEntry, prev) end
+	if ok then return v end
+end
+
+local function CanShare(q)
+	if not (LogIndex(q) and IsInGroup and IsInGroup()) then return false end
+	if C_QuestLog and C_QuestLog.IsPushableQuest then
+		local ok, v = pcall(C_QuestLog.IsPushableQuest, q)
+		if ok then return v == true end
+	end
+	return WithSelected(q, function() return GetQuestLogPushable and GetQuestLogPushable() and true or false end) == true
+end
+
+local function ShareQuest(q)
+	if not QuestLogPushQuest then return end
+	if not SelectQuestLogEntry and C_QuestLog and C_QuestLog.SetSelectedQuest then
+		C_QuestLog.SetSelectedQuest(q)
+		QuestLogPushQuest()
+		return
+	end
+	WithSelected(q, QuestLogPushQuest)
+end
+
+-- Shift-click: the quest's link into the chat line (user, 2026-12-20). The
+-- game's own link, so players without Questie can click it too; level 0, the
+-- only one Forever keeps (Questie's Link.lua, checked in game).
+local function LinkQuest(q, name)
+	if not (q and name) then return end
+	local link = "|cffffff00|Hquest:" .. q .. ":0|h[" .. name .. "]|h|r"
+	if ChatEdit_InsertLink and ChatEdit_InsertLink(link) then return end
+	if ChatFrame_OpenChat then ChatFrame_OpenChat(link) end
+end
+
+-- Right-click: Share, greyed when the game would not share it (not in your
+-- log, no group, or not shareable) (user, 2026-12-20).
+local function QuestMenu(owner, q)
+	if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
+	MenuUtil.CreateContextMenu(owner, function(_, root)
+		local e = root:CreateButton(SHARE_QUEST or "Share", function() ShareQuest(q) end)
+		if e and e.SetEnabled and not CanShare(q) then e:SetEnabled(false) end
+	end)
 end
 
 local function QuestLine(p, i)
@@ -1062,12 +1161,12 @@ local function QuestLine(p, i)
 	b.log = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	b.log:SetPoint("RIGHT", -2, 0)
 	b.log:SetTextColor(0.6, 0.6, 0.6)
-	-- The chain step ("2 / 4"): its own column left of "in log", every line's
-	-- in line (user, 2026-12-12: one text moved the step when "in log" came).
+	-- The chain step ("2 / 4"): its own column left of "taken", every line's
+	-- in line (user, 2026-12-12: one text moved the step when "taken" came).
 	b.step = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	b.step:SetJustifyH("RIGHT")
 	b.step:SetTextColor(0.6, 0.6, 0.6)
-	-- Thin lines before the step and "in log" columns, as the zone table's.
+	-- Thin lines before the step and "taken" columns, as the zone table's.
 	b.divs = {}
 	for d = 1, 2 do
 		local l = b:CreateTexture(nil, "BORDER")
@@ -1076,10 +1175,14 @@ local function QuestLine(p, i)
 		l:Hide()
 		b.divs[d] = l
 	end
-	b:SetScript("OnClick", function(self)
+	b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	b:SetScript("OnClick", function(self, button)
+		if not self.quest then return end
+		if button == "RightButton" then QuestMenu(self, self.quest) return end
+		if IsShiftKeyDown and IsShiftKeyDown() then LinkQuest(self.quest, self.name) return end
 		local show = _G.QuestKillXP_ShowQuest
 		-- The details right of this list (the second level).
-		if self.quest and type(show) == "function" then show(self.quest, p, "right") end
+		if type(show) == "function" then show(self.quest, p, "right") end
 	end)
 	-- Its quest chain in a panel beside the list (QuestChain.lua); the panel
 	-- hides itself once the mouse is off both.
@@ -1208,7 +1311,7 @@ function FillZoneQuests(z, p)
 	end
 	local slots = z.dungeon and 0 or ListSlots(shownQ, #shownQ, z.dungeon)
 	local left = slots == 2 and 60 or slots == 1 and 40 or 20
-	local y, k, rows = 0, 0, 0
+	local y, k = 0, 0
 	for gi, g in ipairs(groups) do
 		local h = QuestHead(p, gi)
 		h:Hide()
@@ -1223,12 +1326,13 @@ function FillZoneQuests(z, p)
 			h:SetPoint("TOPLEFT", p.content, "TOPLEFT", 0, -y)
 			h:SetPoint("TOPRIGHT", p.content, "TOPRIGHT", 0, -y)
 			h:Show()
-			y, rows = y + QL_LINE, rows + 1
+			y = y + p.headH
 			if not folded then
 				for _, q in ipairs(g) do
 					k = k + 1
 					local b = QuestLine(p, k)
 					b.quest = q.id
+					b.name = q.name
 					b:ClearAllPoints()
 					b:SetPoint("TOPLEFT", p.content, "TOPLEFT", 0, -y)
 					b:SetPoint("TOPRIGHT", p.content, "TOPRIGHT", 0, -y)
@@ -1250,30 +1354,30 @@ function FillZoneQuests(z, p)
 					b.level = q.level
 					local st, tot = Step(q)
 					b.step:SetText(st and (st .. " / " .. tot) or "")
-					b.log:SetText(q.taken and "in log" or "")
+					b.log:SetText(q.taken and TAKEN or "")
 					b.check:SetChecked(not off[q.id])
 					b:SetAlpha((off[q.id] and 0.6) or (q.soon and 0.75) or 1)
 					b.stripe:SetShown(k % 2 == 0)
 					b:Show()
-					y, rows = y + QL_LINE, rows + 1
+					y = y + QL_LINE
 				end
 			end
 		end
 	end
 	for i = k + 1, #p.lines do p.lines[i]:Hide() end
 	-- In the map's side panel (MapZones.lua) the list has that panel's height.
-	local maxRows = p.fitHeight and math.max(1, math.floor((p.fitHeight - p.top - 10) / QL_LINE)) or QL_MAX
-	local fits = rows <= maxRows
+	local fits = y <= QL_MAX * QL_LINE
+	if p.fitHeight then fits = y <= p.fitHeight - p.top - 10 end
 	-- As wide as its widest line (user, 2026-12-08: "widths by content"),
-	-- "in log" after it, and no narrower than the title bar and the hint.
+	-- "taken" after it, and no narrower than the title bar and the hint.
 	-- Each line keeps room on the right for its own note only: a long
 	-- "after: ..." on one line no longer cuts every other name (user).
-	-- The two right columns ("in log", the step) as wide as their widest;
+	-- The two right columns ("taken", the step) as wide as their widest;
 	-- a "Not yet" line's reason (in the log column) only on its own line.
 	local logCol, stepCol = 0, 0
 	for i = 1, k do
 		local b = p.lines[i]
-		if (b.step:GetText() or "") ~= "" or b.log:GetText() == "in log" then
+		if (b.step:GetText() or "") ~= "" or b.log:GetText() == TAKEN then
 			logCol = math.max(logCol, TextW(b.log))
 		end
 		stepCol = math.max(stepCol, TextW(b.step))
@@ -1300,7 +1404,7 @@ function FillZoneQuests(z, p)
 		local reserve
 		if (b.step:GetText() or "") ~= "" then
 			reserve = stepRight + stepCol + 10
-		elseif b.log:GetText() == "in log" then
+		elseif b.log:GetText() == TAKEN then
 			reserve = stepRight + 8
 		else
 			local lw = TextW(b.log)
@@ -1362,10 +1466,14 @@ function FillZoneQuests(z, p)
 	if sbar then sbar:SetShown(not fits) end
 	if fits then p.scroll:SetVerticalScroll(0) end
 	-- in the map's side panel: whole lines only, no half line at the bottom
-	local inset = p.fitHeight and (p.fitHeight - p.top - maxRows * QL_LINE) or 8
+	local inset = 8
+	if p.fitHeight then
+		local room = p.fitHeight - p.top
+		inset = room - p.headH - math.max(0, math.floor((room - 10 - p.headH) / QL_LINE)) * QL_LINE
+	end
 	p.scroll:SetPoint("BOTTOMRIGHT", fits and -8 or -28, inset)
 	p.content:SetSize(W - edge, math.max(10, y))
-	p:SetHeight(math.max(p.top + (p.empty and 0 or math.max(1, math.min(rows, QL_MAX)) * QL_LINE) + 10, ns.LookMinHeight(p)))
+	p:SetHeight(math.max(p.top + (p.empty and 0 or math.max(QL_LINE, math.min(y, QL_MAX * QL_LINE))) + 10, ns.LookMinHeight(p)))
 	if p.forMap then   -- placed by MapZones.lua (false: kept hidden, its tab is not chosen)
 		if p.onPlace and p.onPlace(p) == false then p:Hide() return end
 		p:Show()
@@ -1493,7 +1601,7 @@ local function ZoneColumns(k, compact, minW)
 	local function HeadW(key) return hc[key] and TextW(hc[key]) or 0 end
 	local name, lo, hi, one, count, xp, elite, dungeon, log, done =
 		TextW(zoneWin.headZone) + 12, 0, 0, HeadW("Levels"), HeadW("Quests"), HeadW("XP"), math.max(ZT_ICON, HeadW("elite")), math.max(ZT_ICON, HeadW("dungeon")),
-		HeadW("In log"), HeadW("Done")
+		HeadW("Taken"), HeadW("Done")
 	for i = 1, k do
 		local r = zoneRows[i]
 		name = math.max(name, TextW(r.name))
@@ -1717,14 +1825,14 @@ function FillZones()
 		r.lvDash:SetShown(not one)
 		r.count:SetText(#z.quests)
 		r.xp:SetText((z.xp or 0) > 0 and (BreakUpLargeNumbers and BreakUpLargeNumbers(z.xp) or z.xp) or "")
-		-- In the log, and how many of them can be handed in now (green, with the ready check's tick).
-		-- Said in words: "(1 tick)" was not understood (user, twice).
+		-- Taken, and how many of them can be handed in now: in green, no
+		-- word after it (user, 2026-12-20); the column head's tip says so.
 		local inLog = z.taken > 0 and tostring(z.taken) or ""
 		local ready = z.ready or 0
 		if ready > 0 and ready >= z.taken then
-			inLog = "|cff40ff40" .. ready .. " ready|r"
+			inLog = "|cff40ff40" .. ready .. "|r"
 		elseif ready > 0 then
-			inLog = inLog .. ", |cff40ff40" .. ready .. " ready|r"
+			inLog = inLog .. ", |cff40ff40" .. ready .. "|r"
 		end
 		r.inLog:SetText(inLog)
 		if z.total and z.total > 0 then
@@ -2047,7 +2155,7 @@ local function MakeZoneWin()
 		{ 1, 2, "Levels", nil, nil, "levels" }, { 2, 3, "Quests", nil, nil, "quests" },
 		{ 3, 4, "XP", "xp", "XP from the quests listed", "xp" },
 		{ 4, 5, nil, "elite", "Elite", "elite" }, { 5, 6, nil, "dungeon", "Dungeon", "dungeon" },
-		{ 6, 7, "In log", nil, "Quests of the zone in your log; \"ready\": done, to turn in", "log" },
+		{ 6, 7, "Taken", nil, "Quests of the zone you have taken; in green, those done, to turn in", "log" },
 		{ 7, 8, "Done", "done", "Quests of the zone done / all for you, any level", "done" },
 	}) do
 		local h = Cell(th, "GameFontHighlight", c[1], c[2])

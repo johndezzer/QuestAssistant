@@ -2,6 +2,7 @@
 
 ## 0.6.0
 
+- The quest log's headers stand in sections: zones, dungeons, your class, professions, each with its number of quests and, as each header, their XP: ready to turn in (green) and in progress (yellow); each quest shows its own, next to a column for "(Elite)" and the like, with thin lines around quests and columns. A section's number of quests stands in a circle right of its plus. The panel is wider for it. Click a section to fold it; the choice is kept. Off in the options: the game's own order.
 - The quest chain window lies over the world map's side tabs, not under them.
 
 - Less work in the background, nothing running while nothing changes:

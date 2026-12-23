@@ -89,6 +89,7 @@ local nextOf, prevOf            -- [quest] = { [quest] = true }: the chain index
 local direct, leads, allowed = {}, {}, {}   -- caches for the session
 
 local function Mods()
+	if not ns.QuestieReady() then return end   -- nothing kept from half-loaded data
 	local qdb, zdb = ns.QModule("QuestieDB"), ns.QModule("ZoneDB")
 	if qdb and qdb.QueryQuestSingle and type(qdb.QuestPointers) == "table" then return qdb, zdb end
 end
@@ -488,11 +489,17 @@ local function Row(i)
 	r.dungeon:SetPoint("LEFT", 44, 0)
 	r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	r.text:SetPoint("LEFT", 66, 0) -- its right end: Fill, by the widest
-	-- In your log: the words, as in the zone's quest list (user: the yellow
-	-- "?" read as "ready to turn in", the tracker's meaning).
+	-- Taken: "taken", as in the zone's quest list (user: the yellow "?"
+	-- read as "ready to turn in", the tracker's meaning), in a column of its
+	-- own with a line before it on every row (user, 2026-12-20).
 	r.log = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	r.log:SetPoint("RIGHT", -4, 0)
+	r.log:SetJustifyH("CENTER")
 	r.log:SetTextColor(0.75, 0.75, 0.75)
+	r.div = r:CreateTexture(nil, "BORDER")
+	r.div:SetColorTexture(0.6, 0.45, 0.15, 0.45) -- the zone table's lines
+	r.div:SetWidth(1)
+	r.div:Hide()
 	r.text:SetJustifyH("LEFT")
 	r.text:SetWordWrap(false)
 	r:SetScript("OnClick", function(self)
@@ -653,7 +660,7 @@ local function Fill(q, inDungeonList, name)
 		else
 			r.band:Hide()
 		end
-		r.log:SetText((not done and InLog(x)) and "in log" or "")
+		r.log:SetText((not done and InLog(x)) and "taken" or "")
 		if i == cur then r.log:SetTextColor(1, 0.82, 0) else r.log:SetTextColor(0.75, 0.75, 0.75) end
 		SetMark(r.elite, Elite(qdb, x) and "elite" or nil)
 		SetMark(r.dungeon, Direct(qdb, zdb, x) and "dungeon" or nil)
@@ -670,7 +677,7 @@ local function Fill(q, inDungeonList, name)
 	local shown = math.min(n, MAX_ROWS)
 	local fits = n <= MAX_ROWS
 	-- As wide as its widest row (user, 2026-12-08: "widths by content"),
-	-- "in log" after it, and no narrower than its title, hint and note.
+	-- "taken" after it, and no narrower than its title, hint and note.
 	local TextW = ns.TextW or function(fs) return fs:GetStringWidth() or 0 end
 	local textW, logW = 0, 0
 	for i = 1, n do
@@ -680,7 +687,8 @@ local function Fill(q, inDungeonList, name)
 		textW = math.max(textW, TextW(panel.rows[i].text))
 		logW = math.max(logW, TextW(panel.rows[i].log))
 	end
-	local reserve = logW > 0 and (logW + 12) or 6
+	local colW = logW > 0 and (logW + 12) or 0
+	local reserve = logW > 0 and (colW + 10) or 6
 	local edge = fits and 16 or 36
 	local W = textX + textW + reserve + edge
 	local stepW = panel.stepText:IsShown() and (TextW(panel.stepText) + 12) or 0
@@ -688,10 +696,20 @@ local function Fill(q, inDungeonList, name)
 	if panel.info:IsShown() then W = math.max(W, 26 + TextW(panel.info) + 12) end
 	W = math.min(math.ceil(W), PANEL_W_MAX)
 	for i = 1, n do
-		local t = panel.rows[i].text
+		local r = panel.rows[i]
+		local t = r.text
 		t:ClearAllPoints()
 		t:SetPoint("LEFT", textX, 0)
 		t:SetPoint("RIGHT", -reserve, 0)
+		r.log:SetWidth(colW > 0 and colW or 1)
+		r.div:ClearAllPoints()
+		if colW > 0 then
+			r.div:SetPoint("TOPRIGHT", r, "TOPRIGHT", -(4 + colW + 2), 0)
+			r.div:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", -(4 + colW + 2), 0)
+			r.div:Show()
+		else
+			r.div:Hide()
+		end
 	end
 	panel:SetWidth(W)
 	panel.title:SetWidth(W - 20 - stepW)

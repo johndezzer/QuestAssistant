@@ -89,10 +89,28 @@ local function PaintTabs()
 	if not tabs then return end
 	local show = WorldMapFrame:IsShown() and Panel() ~= nil
 	-- Outside the map's right edge; on a map filling the screen, inside it.
-	local f = WorldMapFrame
+	-- Its border's edge: that one goes out with the wider quest panel (LogSections.lua).
+	local f = WorldMapFrame.BorderFrame or WorldMapFrame
 	local right = f:GetRight()
 	local screenAtMap = UIParent:GetRight() * UIParent:GetEffectiveScale() / f:GetEffectiveScale()
 	local outside = right and right + 40 <= screenAtMap
+	-- Recipe Assistant puts its tab under ours, on the map frame's own edge:
+	-- on the border's instead.
+	local third = _G.RecipeAssistantMapTab
+	if third and f ~= WorldMapFrame then
+		local function ToBorder()
+			local point, rel, relPoint, x, y = third:GetPoint(1)
+			if rel == WorldMapFrame then
+				third:ClearAllPoints()
+				third:SetPoint(point, f, relPoint, x, y)
+			end
+		end
+		if not third.qaHooked then
+			third.qaHooked = true
+			hooksecurefunc(third, "SetPoint", ToBorder)
+		end
+		ToBorder()
+	end
 	for key, t in pairs(tabs) do
 		if show and t.outside ~= outside then
 			t.outside = outside
@@ -107,6 +125,8 @@ local function PaintTabs()
 		t:SetChecked((emptyZone and "log" or Tab()) == key)
 	end
 end
+
+ns.PaintMapTabs = PaintTabs   -- LogSections.lua: the panel got wider or narrower
 
 local function Hide()
 	shownMap = nil   -- first: the list's OnHide takes a set one for "closed by you"
@@ -150,8 +170,10 @@ local function Place(p)
 	end
 end
 
+local questieAwaited   -- the list was asked for before Questie had loaded
 local function Show(map)
 	if not (ns.MapQuestList and ns.MapZone) then return end
+	if not ns.QuestieReady() then questieAwaited = true end
 	local area = AreaOf(map)
 	if not area or area == dismissed then Hide() return end
 	local now = GetTime()
@@ -248,6 +270,12 @@ driver:SetScript("OnUpdate", function(_, dt)
 	if elapsed < THROTTLE then return end
 	elapsed = 0
 	local ok, err = pcall(function()
+		-- Questie has loaded by now: collected anew, the zone shown again.
+		if questieAwaited and ns.QuestieReady() then
+			questieAwaited, collectedAt = nil, nil
+			again = again or shownMap
+			shownMap = nil
+		end
 		local map = WorldMapFrame:GetMapID()
 		local cx, cy = GetCursorPosition()
 		local panelNow = Panel() or false

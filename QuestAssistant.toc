@@ -22,4 +22,5 @@ QuestChain.lua
 Data\QuestDescriptions.lua
 QuestWowhead.lua
 MapZones.lua
+LogSections.lua
 Intro.lua
