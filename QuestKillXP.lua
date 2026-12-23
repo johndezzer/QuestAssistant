@@ -10,10 +10,12 @@
 local GRACE = 2 -- seconds: the kill that finished an objective still counts
 
 local DB
--- The addon's table: shared with Damage.lua and Way.lua (split out of this
+-- The addon's table: shared with Way.lua and the others (split out of this
 -- file, whose main chunk had hit Lua's 200-locals limit).
 local _, ns = ...
 if ns.off then return end -- the old addon is on (Guard.lua)
+-- Run once the saved settings are read, not at all while turned off (Guard.lua).
+ns.Run(function()
 local log, state = {}, {}
 local panel, rows = nil, {}
 
@@ -631,7 +633,7 @@ local function BarLegend()
 		{ key = "kills", c = { 0.95, 0.45, 0.1 }, text = "Orange: this level's XP from kills", value = Num(kills) },
 		{ key = "ready", c = { 0.3, 1, 0.3 }, text = "Green: ready quests, XP on hand-in", value = "+" .. Num(ready) },
 		{ key = "pending", c = { 1, 0.82, 0.1 }, text = "Yellow: tracked quests not done yet", value = "+" .. Num(pending) },
-		{ key = "rested", c = { 0.0, 0.39, 0.88 }, text = "Blue: rested, kill XP doubled up to here", value = Num(rested) },
+		{ key = "rested", c = { 0.2, 0.6, 1 }, text = "Blue: rested, kill XP doubled up to here", value = Num(rested) },
 		{ key = "left", c = { 0.3, 0.25, 0.3 }, text = "Dark: XP still needed for the level", value = Num(max - xp) },
 	}
 	-- Which one lies under the cursor on the bar (none when not hovered).
@@ -641,8 +643,13 @@ local function BarLegend()
 		local left, width = killBar:GetLeft(), killBar:GetWidth()
 		if left and width and width > 2 then
 			local v = (x - left - 1) / (width - 2) * max
+			-- Rested starts where the green does: its dashes are along the top.
+			local _, cy = GetCursorPosition()
+			local _, mid = killBar:GetCenter()
+			local upper = mid and cy / (killBar:GetEffectiveScale() or 1) > mid
 			if v <= kills then at = "kills"
 			elseif v <= xp then at = "xp"
+			elseif upper and v <= xp + rested then at = "rested"
 			elseif v <= xp + ready then at = "ready"
 			elseif v <= xp + ready + pending then at = "pending"
 			elseif v <= xp + rested then at = "rested"
@@ -1376,7 +1383,7 @@ end
 local function UpdateKillBar()
 	if not killBar then return end
 	local xp, max = PlayerXP()
-	if DB.noBar or not xp or max <= 0 then
+	if not xp or max <= 0 then
 		killBar:Hide()
 		if killBar.levelUp then killBar.levelUp:Hide() end
 		return
@@ -1388,10 +1395,10 @@ local function UpdateKillBar()
 	for _, b in ipairs({ killBar.rest, killBar.pending, killBar.ready, killBar.xp, killBar.bar }) do
 		b:SetMinMaxValues(0, max)
 	end
-	-- Purple XP (and blue rested behind it) solid at full height. Orange
-	-- kills (a part of the purple), green ready and yellow tracked quests:
-	-- see-through dashes over it, full height (user: one row, not two).
-	for _, b in ipairs({ killBar.bar, killBar.ready, killBar.pending }) do b:Hide() end
+	-- Purple XP solid at full height. Orange kills (a part of the purple),
+	-- green ready, yellow tracked quests and blue rested: see-through dashes
+	-- over it, full height (user: one row, not two).
+	for _, b in ipairs({ killBar.bar, killBar.ready, killBar.pending, killBar.rest }) do b:Hide() end
 	local dl = killBar.dashLayer
 	dl:SetFrameLevel(killBar.xp:GetFrameLevel() + 2)
 	if killBar.holder:GetFrameLevel() <= dl:GetFrameLevel() then
@@ -1416,7 +1423,7 @@ local function UpdateKillBar()
 			t:Show()
 			return t
 		end
-		local function Dashes(from, to, r, g, b)
+		local function Dashes(from, to, r, g, b, top)
 			from, to = math.max(0, math.min(from, max)), math.max(0, math.min(to, max))
 			if to <= from or w <= 0 then return end
 			local x, x2 = w * from / max, w * to / max
@@ -1427,7 +1434,11 @@ local function UpdateKillBar()
 			while x < x2 and n < 500 do
 				local t = Tex()
 				t:SetColorTexture(r, g, b, 0.9)
-				t:SetPoint("BOTTOMLEFT", killBar, "BOTTOMLEFT", 1 + x, 1)
+				if top then
+					t:SetPoint("TOPLEFT", killBar, "TOPLEFT", 1 + x, -1)
+				else
+					t:SetPoint("BOTTOMLEFT", killBar, "BOTTOMLEFT", 1 + x, 1)
+				end
 				t:SetSize(math.max(1, math.min(DASH, x2 - x)), LINE)
 				x = x + DASH + GAP
 			end
@@ -1435,6 +1446,9 @@ local function UpdateKillBar()
 		Dashes(0, kills, 0.95, 0.45, 0.1)
 		Dashes(xp, xp + ready, 0.3, 1, 0.3)
 		Dashes(xp + ready, xp + ready + pending, 1, 0.82, 0.1)
+		-- Rested runs from the same place as the green, which hid it (user,
+		-- 2026-12-24): along the top edge, theirs along the bottom.
+		Dashes(xp, xp + rested, 0.2, 0.6, 1, true)
 		for i = n + 1, #killBar.dashTex do killBar.dashTex[i]:Hide() end
 	end
 	killBar.rest:SetValue(math.min(max, xp + rested))
@@ -1456,9 +1470,9 @@ local function UpdateKillBar()
 	-- Nor over "Kills N (x%)" on the left (at a level's start the green
 	-- stretch begins under it).
 	local floor = 15 + (killBar.text:GetStringWidth() or 0) + 8
-	local function Put(fs, amount, from, to)
+	local function Put(fs, amount, from, to, sign)
 		if amount <= 0 or inner <= 0 then fs:Hide() return end
-		fs:SetText("+" .. Num(amount))
+		fs:SetText((sign or "+") .. Num(amount))
 		local w = fs:GetStringWidth() or 0
 		local a = 1 + inner * math.min(from, max) / max
 		local b = 1 + inner * math.min(to, max) / max
@@ -1466,6 +1480,8 @@ local function UpdateKillBar()
 		x = math.min(x, inner + 1 - w - 4)
 		x = math.max(x, floor)
 		if x < xpR and x + w > xpL then x = xpR end
+		-- Rested, no room left after the others: left of the XP text.
+		if sign and x + w > inner then x = xpL - w end
 		fs:ClearAllPoints()
 		fs:SetPoint("LEFT", killBar.holder, "LEFT", x, 1)
 		fs:Show()
@@ -1473,6 +1489,8 @@ local function UpdateKillBar()
 	end
 	Put(killBar.readyText, ready, xp, xp + ready)
 	Put(killBar.pendingText, pending, xp + ready, xp + ready + pending)
+	-- No "+": not XP to come by itself, kills up to here give double.
+	Put(killBar.restedText, rested, xp, xp + rested, "")
 	killBar.kills, killBar.max = kills, max
 	killBar:Show()
 	ns.ShowLevelUpSign(xp, max, ready)
@@ -1531,18 +1549,20 @@ local function MakeKillBar()
 	readyText:SetTextColor(0.4, 1, 0.4)
 	local pendingText = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	pendingText:SetTextColor(1, 0.82, 0)
+	local restedText = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	restedText:SetTextColor(0.45, 0.75, 1)
 	-- Twice the small font's size, as the bar went twice as tall (user);
 	-- PlaceKillBar caps it to the bar's real height.
-	killBar.texts = { text, xpText, readyText, pendingText }
+	killBar.texts = { text, xpText, readyText, pendingText, restedText }
 	for _, fs in ipairs(killBar.texts) do
 		local font, size = fs:GetFont()
 		fs.baseSize = size or 10
 		if font then fs:SetFont(font, fs.baseSize * 2, "OUTLINE") end
 	end
-	-- Kills and the two "+N": 30% smaller than "XP: x / y" (user's test, 2026-11-28).
-	text.sizeFactor, readyText.sizeFactor, pendingText.sizeFactor = 0.7, 0.7, 0.7
+	-- Kills, the two "+N" and rested: 30% smaller than "XP: x / y" (user's test, 2026-11-28).
+	text.sizeFactor, readyText.sizeFactor, pendingText.sizeFactor, restedText.sizeFactor = 0.7, 0.7, 0.7, 0.7
 	killBar.holder, killBar.text, killBar.xpText = holder, text, xpText
-	killBar.readyText, killBar.pendingText = readyText, pendingText
+	killBar.readyText, killBar.pendingText, killBar.restedText = readyText, pendingText, restedText
 	killBar:SetScript("OnSizeChanged", function() UpdateKillBar() end)
 	killBar:EnableMouse(true)
 	-- Seen only under the mouse (user, 2026-11-29): else the game's own XP
@@ -1653,7 +1673,6 @@ end
 
 -- ------------------------------------------------------------ tracker (Tracker.lua)
 -- Tracker XP labels, ready quests dimmed, tracker order: in Tracker.lua.
-local function UpdateTrackerXP() if ns.UpdateTrackerXP then return ns.UpdateTrackerXP() end end
 local function SortTracker() if ns.SortTracker then return ns.SortTracker() end end
 
 -- The 1.5x windows are moved by hand, not with StartMoving: on this client a scaled frame
@@ -1832,7 +1851,7 @@ local function OnLoot()
 end
 
 local function AddDropForecast(tooltip, data)
-	if tooltip ~= GameTooltip or DB.noDropForecast then return end
+	if tooltip ~= GameTooltip then return end
 	if IsInInstance and IsInInstance() then return end
 	local guid = type(data) == "table" and Plain(data.guid)
 	if type(guid) ~= "string" then return end
@@ -1963,252 +1982,7 @@ local function HookDropForecast()
 	Wait()
 end
 
--- ------------------------------------------------------------ options
-local RefreshSoon -- defined with the events below; the options call it
-
-local function MakeOptions()
-	if not (Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory) then return end
-	local f = CreateFrame("Frame")
-	local head = f:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-	head:SetPoint("TOPLEFT", 16, -16)
-	head:SetText("Quest Assistant")
-
-	-- Other authors' addons this one needs, right under the heading (user: in
-	-- plain sight, in words): each one's state and what it gives here.
-	-- Checked on each opening.
-	local needHead = f:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-	needHead:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -12)
-	needHead:SetText("This addon needs these addons to work:")
-	local NEEDED = {
-		{ "Questie", "map icons, quest mobs and XP, Quests for you, /way" },
-		{ "QuestieDB", "Questie's quest data for this server" },
-	}
-	local needRows = {}
-	for i, n in ipairs(NEEDED) do
-		local y = -6 - (i - 1) * 18
-		local name = f:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-		name:SetPoint("TOPLEFT", needHead, "BOTTOMLEFT", 12, y)
-		name:SetWidth(90)
-		name:SetJustifyH("LEFT")
-		name:SetText(n[1])
-		local state = f:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-		state:SetPoint("LEFT", name, "RIGHT", 4, 0)
-		state:SetWidth(190)
-		state:SetJustifyH("LEFT")
-		local what = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-		what:SetPoint("LEFT", state, "RIGHT", 4, 0)
-		what:SetJustifyH("LEFT")
-		what:SetTextColor(0.65, 0.65, 0.65)
-		what:SetText(n[2])
-		needRows[i] = { addon = n[1], state = state }
-	end
-	local function AddonState(name)
-		local loaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
-		if loaded and Try(loaded, name) then return "on" end
-		local info = (C_AddOns and C_AddOns.GetAddOnInfo) or GetAddOnInfo
-		local reason = info and select(5, Try(info, name))
-		if reason == "MISSING" then return "missing" end
-		return "off"
-	end
-	local function ShowNeeded()
-		for _, r in ipairs(needRows) do
-			local s = AddonState(r.addon)
-			if s == "on" then
-				r.state:SetText("installed and on")
-				r.state:SetTextColor(0.3, 1, 0.3)
-			elseif s == "missing" then
-				r.state:SetText("not installed")
-				r.state:SetTextColor(1, 0.3, 0.3)
-			else
-				r.state:SetText("installed, but turned off")
-				r.state:SetTextColor(1, 0.3, 0.3)
-			end
-		end
-	end
-
-	-- The cards scroll under the fixed heading and addons list.
-	local scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
-	scroll:SetPoint("TOPLEFT", needHead, "BOTTOMLEFT", 0, -6 - #NEEDED * 18 - 12)
-	scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -30, 10)
-	local body = CreateFrame("Frame", nil, scroll)
-	scroll:SetScrollChild(body)
-
-	-- Cards, two in a row (user: bigger pictures): a picture from the game
-	-- (Media/Options, built by tools/build_option_pics.py), a checkbox and a
-	-- short name; the longer words in the tooltip. Off: the picture greys out.
-	-- Cards that need another one (the tracker's XP column) grey out while it is off.
-	local CW, GAP, COLS = 295, 10, 2
-	local PH = math.floor((CW - 8) / 2)
-	local CH = PH + 36
-	local MEDIA = "Interface\\AddOns\\QuestAssistant\\Media\\Options\\"
-	local cards = {}
-	local function Refresh()
-		for _, c in ipairs(cards) do
-			local on = c.get() and true or false
-			local parentOn = not c.parent or (c.parent.get() and true or false)
-			c.check:SetChecked(on)
-			c.check:SetEnabled(parentOn)
-			c.pic:SetDesaturated(not (on and parentOn))
-			c.pic:SetAlpha((on and parentOn) and 1 or 0.35)
-			if parentOn then c.label:SetTextColor(1, 1, 1) else c.label:SetTextColor(0.5, 0.5, 0.5) end
-		end
-	end
-	local function Border(card, r, g, b, a)
-		if card.SetBackdropBorderColor then card:SetBackdropBorderColor(r, g, b, a) end
-	end
-	-- pic: a file in Media/Options, or { icon = path } while a card has no screenshot yet.
-	local function Card(pic, name, tip, get, set, parent)
-		local i = #cards
-		local card = CreateFrame("Frame", nil, body, BackdropTemplateMixin and "BackdropTemplate" or nil)
-		card:SetSize(CW, CH)
-		card:SetPoint("TOPLEFT", (i % COLS) * (CW + GAP), -math.floor(i / COLS) * (CH + GAP))
-		if card.SetBackdrop then
-			card:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-				edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-			card:SetBackdropColor(0.05, 0.04, 0.03, 0.9)
-		end
-		Border(card, 0.6, 0.5, 0.3, 0.8)
-		local t = card:CreateTexture(nil, "ARTWORK")
-		if type(pic) == "table" then
-			t:SetPoint("CENTER", card, "TOP", 0, -4 - PH / 2)
-			t:SetSize(64, 64)
-			t:SetTexture(pic.icon)
-		else
-			t:SetPoint("TOPLEFT", 4, -4)
-			t:SetSize(CW - 8, PH)
-			t:SetTexture(MEDIA .. pic)
-		end
-		local c = CreateFrame("CheckButton", nil, card, "UICheckButtonTemplate")
-		c:SetSize(26, 26)
-		c:SetPoint("BOTTOMLEFT", 4, 3)
-		local l = card:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-		l:SetPoint("LEFT", c, "RIGHT", 2, 0)
-		l:SetPoint("RIGHT", card, "RIGHT", -6, 0)
-		l:SetJustifyH("LEFT")
-		l:SetText(name)
-		local entry = { get = get, check = c, pic = t, label = l, parent = parent, name = name }
-		c:SetScript("OnClick", function(self)
-			set(self:GetChecked() and true or false)
-			Refresh()
-		end)
-		-- The whole card is the switch, and tells what it does under the mouse.
-		card:EnableMouse(true)
-		card:SetScript("OnMouseUp", function() if c:IsEnabled() then c:Click() end end)
-		local function Tip()
-			Border(card, 1, 0.82, 0, 1)
-			GameTooltip:SetOwner(card, "ANCHOR_RIGHT")
-			GameTooltip:AddLine(name)
-			GameTooltip:AddLine(tip, 1, 1, 1, true)
-			if parent and not parent.get() then GameTooltip:AddLine("Turn on \"" .. parent.name .. "\" first.", 1, 0.4, 0.4, true) end
-			GameTooltip:Show()
-		end
-		local function Untip()
-			Border(card, 0.6, 0.5, 0.3, 0.8)
-			GameTooltip:Hide()
-		end
-		card:SetScript("OnEnter", Tip)
-		card:SetScript("OnLeave", Untip)
-		c:SetScript("OnEnter", Tip)
-		c:SetScript("OnLeave", Untip)
-		cards[#cards + 1] = entry
-		return entry
-	end
-
-	-- The damage table (DB.personal.damage): its fights are still read while
-	-- it is hidden, so it is up to date when shown again.
-	Card("damage", "Damage table", "Damage of your last fight and of all time, yours and your pet's, by spell.",
-		function() return DB.personal and DB.personal.damage end,
-		function(v)
-			if type(DB.personal) ~= "table" then DB.personal = {} end
-			DB.personal.damage = v
-			if ns.UpdateDamage then ns.UpdateDamage() end
-		end)
-	Card("killbar", "Kill XP bar", "XP bar with the part from kills, ready quests and quests in progress. Right-click it: the table.",
-		function() return not DB.noBar end,
-		function(v) DB.noBar = not v; PlaceKillBar(); UpdateKillBar() end)
-	Card("tooltip", "Mob tooltips", "Hover a mob your quest needs: kills so far and kills left, with their XP.",
-		function() return not DB.noDropForecast end,
-		function(v) DB.noDropForecast = not v end)
-	Card("order", "Quest order", "Tracker: quests not done first, lowest level on top; ready to turn in below, dimmed.",
-		function() return not DB.noTrackerSort end,
-		function(v) DB.noTrackerSort = not v; if v then RefreshSoon() end; UpdateTrackerXP() end)
-	local xpCol = Card("xpcol", "XP on the tracker", "Tracker: the XP of every quest in a column, totals at the bottom.",
-		function() return not DB.noTrackerXP end,
-		function(v) DB.noTrackerXP = not v; UpdateTrackerXP() end)
-	-- The user's experiment: the game's own tracker, ours only under the mouse.
-	Card("hover", "Only under the mouse", "Tracker: the game's own until you point at it; then the XP column and totals.",
-		function() return not DB.trackerAlways end,
-		function(v) DB.trackerAlways = not v; UpdateTrackerXP() end, xpCol)
-	-- The grip in the tracker's corner that sets its height (Tracker.lua).
-	Card("grip", "Resize grip", "Tracker: a grip in its corner. Drag: height. Right-click: back to normal.",
-		function() return not DB.noTrackerGrip end,
-		function(v) DB.noTrackerGrip = not v; UpdateTrackerXP() end, xpCol)
-	-- The quest log's sections (LogSections.lua): read when the log is next laid out.
-	Card({ icon = "Interface\\Icons\\INV_Misc_Book_08" }, "Quest log sections", "Quest log: zones, dungeons, your class and professions apart. Click a section to fold it.",
-		function() return not DB.noLogSections end,
-		function(v) DB.noLogSections = not v end)
-
-	local rows = math.ceil(#cards / COLS)
-	local reset = CreateFrame("Button", nil, body, "UIPanelButtonTemplate")
-	reset:SetSize(120, 22)
-	reset:SetPoint("TOPLEFT", 0, -rows * (CH + GAP) - 4)
-	reset:SetText("Reset position")
-	reset:SetScript("OnClick", function()
-		DB.pos, DB.dmgPos = nil, nil
-		if ns.PlaceDamage then ns.PlaceDamage() end
-	end)
-	-- The first-run tour again (Intro.lua); the Options window is closed first,
-	-- since the tour lights parts of the screen behind it.
-	local intro = CreateFrame("Button", nil, body, "UIPanelButtonTemplate")
-	intro:SetSize(140, 22)
-	intro:SetPoint("LEFT", reset, "RIGHT", 8, 0)
-	intro:SetText("Show intro again")
-	intro:SetScript("OnClick", function()
-		if SettingsPanel and SettingsPanel:IsShown() then pcall(HideUIPanel, SettingsPanel) end
-		C_Timer.After(0.2, function() if ns.StartIntro then ns.StartIntro() end end)
-	end)
-	-- The author's own button (user: not for other players): a screenshot of
-	-- every tour step, for docs/tour. Shown only with the author's helper
-	-- addon JohnDezzerDev, which is not in this addon's repository or release.
-	local photos = CreateFrame("Button", nil, body, "UIPanelButtonTemplate")
-	photos:SetSize(150, 22)
-	photos:SetPoint("LEFT", intro, "RIGHT", 8, 0)
-	photos:SetText("Screenshot the intro")
-	photos:SetScript("OnClick", function()
-		if SettingsPanel and SettingsPanel:IsShown() then pcall(HideUIPanel, SettingsPanel) end
-		if ns.StartIntroPhotos then C_Timer.After(0.2, ns.StartIntroPhotos) end
-	end)
-	local function ShowDev()
-		local loaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
-		local dev = _G.JohnDezzerDev or (loaded and Try(loaded, "JohnDezzerDev"))
-		-- Not on the tour's own settings screenshot (Intro.lua's photo run).
-		photos:SetShown(dev and not ns.introPhotos and true or false)
-	end
-	body:SetSize(COLS * CW + (COLS - 1) * GAP, rows * (CH + GAP) + 34)
-
-	ShowNeeded()
-	Refresh()
-	ShowDev()
-	f:HookScript("OnShow", function() ShowNeeded(); Refresh(); ShowDev() end)
-	-- Hidden until the Options window shows it: then OnShow runs on every opening
-	-- (a frame made visible never got it, so checkboxes and On/Off stayed blank).
-	f:Hide()
-
-	local cat = Settings.RegisterCanvasLayoutCategory(f, "Quest Assistant")
-	Settings.RegisterAddOnCategory(cat)
-	ns.optionsCategory = cat   -- the intro opens this page
-end
-
--- /exp: this addon's settings page (user, 2026-11-29); again: closed.
-SLASH_QUESTKILLXPEXP1 = "/exp"
-SlashCmdList.QUESTKILLXPEXP = function()
-	local panel = _G.SettingsPanel
-	if panel and panel:IsShown() then pcall(HideUIPanel, panel) return end
-	local cat = ns.optionsCategory
-	if cat and Settings and Settings.OpenToCategory then
-		pcall(Settings.OpenToCategory, cat.GetID and cat:GetID() or cat)
-	end
-end
+local RefreshSoon -- defined with the events below
 
 -- ------------------------------------------------------------ events
 local pending
@@ -2383,25 +2157,12 @@ ev:SetScript("OnEvent", function(self, event, ...)
 			for _, rec in pairs(DB.quests) do rec.mobs = {} end
 			DB.mobsVersion = 3
 		end
-		-- Personal parts (the damage table, Ukrainian quest text): off on a new
-		-- install and not in the settings. The install that existed on
-		-- 2026-11-28 keeps them as they were.
-		if type(DB.personal) ~= "table" then
-			-- Also on for a new character on the owner's PC: his own local addons are there.
-			local loaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
-			local owner = loaded and (Try(loaded, "Spoken_Order") or Try(loaded, "LoreCard_ukUA"))
-			local existing = next(DB.quests) ~= nil or DB.stats ~= nil or DB.damage ~= nil or owner and true or false
-			DB.personal = { damage = existing and not DB.noDamage, ua = existing }
-		end
 		-- Each part on its own: one failing no longer takes the rest (the minimap icon)
 		-- with it, and its error is printed in chat (Errors.lua).
 		local function Step(name, f)
 			local ok, err = pcall(f)
 			if not ok and type(QuestAssistant_ReportError) == "function" then QuestAssistant_ReportError(name, err) end
 		end
-		-- The per-quest Kill XP list is gone (user: not needed); the damage
-		-- table takes its place.
-		Step("damage window", function() ns.MakeDamage() end)
 		Step("XP bar", MakeKillBar)
 		-- Once: the stats table started later than the orange bar's counter
 		-- (mob XP of this level since the bar was added, which includes all
@@ -2433,7 +2194,6 @@ ev:SetScript("OnEvent", function(self, event, ...)
 			end
 			DB.statsSeededZone = true
 		end
-		Step("options", MakeOptions)
 		Step("minimap button", function() ns.MakeMinimapButton() end)
 		Step("drop forecast", HookDropForecast)
 		-- The arrow exists from login: it listens for the game's map pin.
@@ -2442,11 +2202,9 @@ ev:SetScript("OnEvent", function(self, event, ...)
 		for _, e in ipairs({ "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_TURNED_IN",
 			"QUEST_REMOVED", "CHAT_MSG_COMBAT_XP_GAIN", "PLAYER_XP_UPDATE", "PLAYER_LEVEL_UP",
 			"QUEST_WATCH_LIST_CHANGED", "QUEST_WATCH_UPDATE", "UPDATE_EXHAUSTION",
-			"PLAYER_REGEN_ENABLED", "UNIT_PET", "LOOT_OPENED" }) do
+			"PLAYER_REGEN_ENABLED", "LOOT_OPENED" }) do
 			pcall(self.RegisterEvent, self, e)
 		end
-		-- After a fight: read from the meter by Damage.lua (DamageFightOver),
-		-- no timer between fights.
 		-- The XP bar may not be laid out yet at login: look again.
 		C_Timer.After(2, function() xpBar = nil; PlaceKillBar(); UpdateKillBar() end)
 		C_Timer.After(10, function() if not xpBar then PlaceKillBar() UpdateKillBar() end end)
@@ -2459,12 +2217,8 @@ ev:SetScript("OnEvent", function(self, event, ...)
 	elseif event == "LOOT_OPENED" then
 		pcall(OnLoot)
 	elseif event == "PLAYER_REGEN_ENABLED" then
-		-- A fight is over: the ticker reads it from the meter.
-		if ns.DamageFightOver then ns.DamageFightOver() end
 		-- The tracker is not re-sorted in combat: catch up now.
 		RefreshSoon()
-	elseif event == "UNIT_PET" then
-		if (...) == "player" and ns.UpdateDamage then ns.UpdateDamage() end
 	elseif event == "PLAYER_XP_UPDATE" then
 		OnXPUpdate()
 	elseif event == "UPDATE_EXHAUSTION" then
@@ -2511,11 +2265,8 @@ end
 -- its tracker (after login), so no reload is needed. Turned on again by hand
 -- in Questie's options: left so (QuestAssistantGlobal.questieTrackerOff).
 do
-	local f = CreateFrame("Frame")
-	f:RegisterEvent("ADDON_LOADED")
-	f:SetScript("OnEvent", function(self, _, name)
-		if name ~= "QuestAssistant" then return end
-		self:UnregisterEvent("ADDON_LOADED")
+	-- This file runs on our load (Guard.lua), Questie's before it.
+	local function TrackerOff()
 		QuestAssistantGlobal = type(QuestAssistantGlobal) == "table" and QuestAssistantGlobal or {}
 		if QuestAssistantGlobal.questieTrackerOff then return end
 		-- _G: "Questie" in this file is our own helper function (line ~202).
@@ -2526,5 +2277,8 @@ do
 		if type(db) ~= "table" then return end   -- Questie off or not set up: next time
 		db.trackerEnabled = false
 		QuestAssistantGlobal.questieTrackerOff = true
-	end)
+	end
+	TrackerOff()
 end
+
+end)

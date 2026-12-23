@@ -6,6 +6,8 @@
 -- continent the zone is not marked on the map (user, 2026-12-12: the tries
 -- at an outline or a fill spoilt the map).
 local _, ns = ...
+-- Run once the saved settings are read, not at all while turned off (Guard.lua).
+ns.Run(function()
 
 local ZONE = (Enum and Enum.UIMapType and Enum.UIMapType.Zone) or 3
 local CONTINENT = (Enum and Enum.UIMapType and Enum.UIMapType.Continent) or 2
@@ -484,3 +486,5 @@ do
 		end
 	end)
 end
+
+end)

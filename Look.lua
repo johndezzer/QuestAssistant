@@ -11,6 +11,8 @@
 -- Textures only, no backdrop: a frame given this look gets no SetBackdrop.
 local _, ns = ...
 if ns.off then return end -- the old addon is on (Guard.lua)
+-- Run once the saved settings are read, not at all while turned off (Guard.lua).
+ns.Run(function()
 
 local ROCK = "Interface\\FrameGeneral\\UI-Background-Rock"
 local TINT = { 0.47, 0.48, 0.49 }
@@ -175,3 +177,5 @@ function ns.PortraitWindow(name, parent, icon)
 	end
 	return f
 end
+
+end)

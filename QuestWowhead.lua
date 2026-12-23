@@ -11,6 +11,8 @@
 -- 97985, are not in the Classic one).
 local _, ns = ...
 if ns.off then return end -- the old addon is on (Guard.lua)
+-- Run once the saved settings are read, not at all while turned off (Guard.lua).
+ns.Run(function()
 local URL = "https://www.wowhead.com/forever/quest="
 local WIDTH, HEIGHT = 400, 470
 -- Text column inside the box; the width follows the game's quest log (CopyLogLook).
@@ -1036,4 +1038,6 @@ ev:SetScript("OnEvent", function()
 	end
 	-- In case icons are made some other way: check again whenever the map opens.
 	if WorldMapFrame then WorldMapFrame:HookScript("OnShow", HookAll) end
+end)
+
 end)

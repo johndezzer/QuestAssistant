@@ -51,6 +51,7 @@ bw:SetScript("OnEvent", function(_, event, addon, func)
 		end
 		return
 	end
+	if ns.TurnedOff() then return end -- turned off (Options)
 	local s = tostring(addon) .. " → " .. tostring(func)
 	if blocked[s] then return end
 	blocked[s] = true

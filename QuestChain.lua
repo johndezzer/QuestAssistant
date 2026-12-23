@@ -13,6 +13,8 @@
 -- forward is the pre-quests read backwards: an index built once, on first use.
 local _, ns = ...
 if ns.off then return end -- the old addon is on (Guard.lua)
+-- Run once the saved settings are read, not at all while turned off (Guard.lua).
+ns.Run(function()
 
 -- Two marks, each in a column of its own (user, 2026-12-05): an elite
 -- (group) quest gets the elite skull of the target frame; a dungeon quest the
@@ -489,7 +491,7 @@ local function Row(i)
 	r.dungeon:SetPoint("LEFT", 44, 0)
 	r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	r.text:SetPoint("LEFT", 66, 0) -- its right end: Fill, by the widest
-	-- Taken: "taken", as in the zone's quest list (user: the yellow "?"
+	-- Taken: "Active", as in the zone's quest list (user: the yellow "?"
 	-- read as "ready to turn in", the tracker's meaning), in a column of its
 	-- own with a line before it on every row (user, 2026-12-20).
 	r.log = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -588,6 +590,7 @@ local function MakePanel(name)
 	panel.content:SetSize(PANEL_W - 20, 10)
 	scroll:SetScrollChild(panel.content)
 	panel.rows = {}
+	panel.head = ns.StatusHead(panel)   -- the status column's name, over the rows
 	panel:SetScript("OnUpdate", function(self, elapsed)
 		-- Forever has no global MouseIsOver: it failed every frame, so the
 		-- panel stuck on the first quest and the game warned of many errors.
@@ -660,7 +663,7 @@ local function Fill(q, inDungeonList, name)
 		else
 			r.band:Hide()
 		end
-		r.log:SetText((not done and InLog(x)) and "taken" or "")
+		r.log:SetText((not done and InLog(x)) and ns.ACTIVE or "")
 		if i == cur then r.log:SetTextColor(1, 0.82, 0) else r.log:SetTextColor(0.75, 0.75, 0.75) end
 		SetMark(r.elite, Elite(qdb, x) and "elite" or nil)
 		SetMark(r.dungeon, Direct(qdb, zdb, x) and "dungeon" or nil)
@@ -677,7 +680,7 @@ local function Fill(q, inDungeonList, name)
 	local shown = math.min(n, MAX_ROWS)
 	local fits = n <= MAX_ROWS
 	-- As wide as its widest row (user, 2026-12-08: "widths by content"),
-	-- "taken" after it, and no narrower than its title, hint and note.
+	-- the status after it, and no narrower than its title, hint and note.
 	local TextW = ns.TextW or function(fs) return fs:GetStringWidth() or 0 end
 	local textW, logW = 0, 0
 	for i = 1, n do
@@ -687,6 +690,7 @@ local function Fill(q, inDungeonList, name)
 		textW = math.max(textW, TextW(panel.rows[i].text))
 		logW = math.max(logW, TextW(panel.rows[i].log))
 	end
+	if logW > 0 then logW = math.max(logW, TextW(panel.head.log)) end
 	local colW = logW > 0 and (logW + 12) or 0
 	local reserve = logW > 0 and (colW + 10) or 6
 	local edge = fits and 16 or 36
@@ -716,6 +720,15 @@ local function Fill(q, inDungeonList, name)
 	panel.info:SetWidth(W - 38)
 	local bar = panel.scroll.ScrollBar or _G[panel:GetName() .. "ScrollScrollBar"]
 	if bar then bar:SetShown(not fits) end
+	-- The head row, only with a status under it; it stays while the rows scroll.
+	panel.head:SetShown(colW > 0)
+	if colW > 0 then
+		panel.head:ClearAllPoints()
+		panel.head:SetPoint("TOPLEFT", 8, -(y + 2))
+		panel.head:SetWidth(W - edge)
+		panel.head:SetColumn(colW)
+		y = y + ROW_H
+	end
 	panel.scroll:ClearAllPoints()
 	panel.scroll:SetPoint("TOPLEFT", 8, -(y + 2))
 	panel.scroll:SetPoint("TOPRIGHT", fits and -8 or -28, -(y + 2))
@@ -898,3 +911,5 @@ function ns.QuestStep(q)
 	for _, r in ipairs(rows) do ids[r.id] = true end
 	return step, total, ids
 end
+
+end)

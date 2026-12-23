@@ -9,6 +9,8 @@
 -- row, so they move along.
 local _, ns = ...
 if ns.off then return end -- the old addon is on (Guard.lua)
+-- Run once the saved settings are read, not at all while turned off (Guard.lua).
+ns.Run(function()
 
 local _, CLASS = UnitClass("player")
 local ORDER = { "zone", "dungeon", "class", "prof" }
@@ -213,16 +215,12 @@ local WIDE = 175   -- the names' column holds the game's objectives, 205 wide, w
 local extra = 0       -- how much wider it is now
 local own             -- the panel as the game has it: its width and points
 
-local function Off()
-	return type(QuestAssistantDB) == "table" and QuestAssistantDB.noLogSections and true or false
-end
-
 local function Widen()
 	local map, log = WorldMapFrame, QuestMapFrame
 	local border = map.BorderFrame
 	if not own then return end
 	local details = log.QuestsFrame and log.QuestsFrame.DetailsFrame
-	local want = (Off() or not log:IsShown() or details and details:IsShown()) and 0 or WIDE
+	local want = (not log:IsShown() or details and details:IsShown()) and 0 or WIDE
 	if want == extra then return end
 	if InCombatLockdown() and (log:IsProtected() or border:IsProtected()) then return end
 	extra = want
@@ -267,7 +265,7 @@ local function Label(i)
 end
 
 -- The rows' right edge: the section's circles stand right of it.
-local function Right() return RIGHT + (Off() and extra or extra - BADGE) end
+local function Right() return RIGHT + extra - BADGE end
 
 -- A header's name ends before its numbers (gap: from the plus's button).
 local function NameRoom(f, gap)
@@ -583,16 +581,6 @@ local broken
 function Refresh()
 	if broken or not clip then return end
 	Widen()
-	if Off() then
-		-- the game's own list, its rows as they were
-		HideLines()
-		for f in QuestScrollFrame.headerFramePool:EnumerateActive() do
-			f:SetWidth(HEAD_W + Right() - RIGHT)
-			NameRoom(f, GAP)
-		end
-		for f in QuestScrollFrame.titleFramePool:EnumerateActive() do ShapeQuest(f) end
-		return
-	end
 	local ok, err = pcall(Arrange)
 	if not ok then
 		-- once: the game's own list from its next layout on
@@ -660,3 +648,5 @@ else
 		end
 	end)
 end
+
+end)

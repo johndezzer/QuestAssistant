@@ -2,8 +2,13 @@
 
 ## 0.6.0
 
-- The quest log's headers stand in sections: zones, dungeons, your class, professions, each with its number of quests and, as each header, their XP: ready to turn in (green) and in progress (yellow); each quest shows its own, next to a column for "(Elite)" and the like, with thin lines around quests and columns. A section's number of quests stands in a circle right of its plus. The panel is wider for it. Click a section to fold it; the choice is kept. Off in the options: the game's own order.
+- The quest log's headers stand in sections: zones, dungeons, your class, professions, each with its number of quests and, as each header, their XP: ready to turn in (green) and in progress (yellow); each quest shows its own, next to a column for "(Elite)" and the like, with thin lines around quests and columns. A section's number of quests stands in a circle right of its plus. The panel is wider for it. Click a section to fold it; the choice is kept.
+- The quest lists' columns have names: "Chain step" over "3 / 5" and "Status" over the quests you have, now marked "Active" (was "taken"), in a zone's quest list, the zone hover and the chain panel. The zone table's "Taken" column is "Active" too.
 - The quest chain window lies over the world map's side tabs, not under them.
+- XP bar: rested XP is a blue dashed line along the top edge, with its number; the green of ready quests used to hide it.
+- The damage table is now its own addon, Damage Assistant. It copies your damage so far on the first login; "Reset position" went with it.
+- The kill XP bar, the mob tooltips, the quest order and the tracker's resize grip are always on, no longer in the options.
+- Options: a tick by the addon's name turns all of it off and on again, with a reload of the interface; for this character only.
 
 - Less work in the background, nothing running while nothing changes:
   - The tracker's XP column has no timer: it is redrawn only when the game's tracker or Questie's changes, on UI scale and Edit Mode changes, and when the mouse comes over the tracker or leaves it. The check for the mouse over the tracker does nothing while the mouse is still.
@@ -11,7 +16,6 @@
   - The /way arrow is redrawn only when you move, turn or the mark changes.
   - The world map's zone list does nothing while the mouse, the map and the side panels stay as they are.
   - Own kills in a group: watched only in a group and only during a fight; solo nothing runs.
-  - The damage meter reads a fight only after it ends, until read; no timer between fights.
   - The XP bar follows the mouse only while the mouse is on it.
   - The once-a-second check for raised action bars is gone: raising them was turned off earlier.
 

@@ -3,6 +3,8 @@
 -- from QuestKillXP.lua through the addon table; DB on login (ns.db).
 local _, ns = ...
 if ns.off then return end -- the old addon is on (Guard.lua)
+-- Run once the saved settings are read, not at all while turned off (Guard.lua).
+ns.Run(function()
 local Plain, Num, Try, QModule = ns.Plain, ns.Num, ns.Try, ns.QModule
 local DB
 
@@ -306,3 +308,5 @@ ns.WayDemo = function(on)
 	ns.wayQuiet = nil
 	if #wayMarks > before then demoMark = wayMarks[#wayMarks] end
 end
+
+end)

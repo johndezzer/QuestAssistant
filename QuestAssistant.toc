@@ -12,9 +12,9 @@
 
 Guard.lua
 Errors.lua
+Options.lua
 Look.lua
 QuestKillXP.lua
-Damage.lua
 Way.lua
 Tracker.lua
 ZoneQuests.lua

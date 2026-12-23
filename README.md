@@ -105,17 +105,10 @@ minimap, and an arrow points you there with the distance. Right-click a
 star to remove it; `/way clear` removes them all. The arrow also follows
 the pin you set on the game's own map.
 
-### Your damage
-
-**The problem:** Forever doesn't let addons read the combat log, so the
-usual damage meters don't work.
-
-**How it's solved:** a small table of your damage and your pet's, each
-spell with its share, for the last fight and all time. It's off at first:
-turn it on in the options.
-
-Every part can be switched on or off in Esc > Options > AddOns > Quest
-Assistant, and a short tour shows them all on your first login.
+The XP on the tracker can be switched off in Esc > Options > AddOns > Quest
+Assistant. The tick by the name there turns the whole addon off and on again,
+with a reload of the interface. A short tour shows every part on your first
+login.
 
 ## Thanks
 

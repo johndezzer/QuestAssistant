@@ -6,6 +6,8 @@
 -- "Show intro again". Its own file: the main one is near Lua's 200-locals limit.
 local _, ns = ...
 if ns.off then return end -- the old addon is on (Guard.lua)
+-- Run once the saved settings are read, not at all while turned off (Guard.lua).
+ns.Run(function()
 
 local PAD = 6                         -- room around the lit part
 local CARD_W = 350
@@ -152,7 +154,7 @@ local STEPS = {
 		.. Sq(0.95, 0.45, 0.1) .. "  the part from kills\n"
 		.. Sq(0.3, 1, 0.3) .. "  ready quests: XP when you hand them in\n"
 		.. Sq(1, 0.82, 0.1) .. "  tracked quests not done yet\n"
-		.. Sq(0, 0.39, 0.88) .. "  rested bonus\n\n"
+		.. Sq(0.2, 0.6, 1) .. "  rested bonus\n\n"
 		.. Gold("Right-click") .. " the bar: this table.   " .. Gold("Click") .. ": every zone and level." },
 	{ title = "Quests for you",
 	  target = function() return Visible(MinimapButton()) end,
@@ -192,7 +194,7 @@ local STEPS = {
 			.. Gold("Click") .. " a zone: its quests open beside the list.\n"
 			.. DOT .. Mark("elite") .. " an elite (group) quest\n"
 			.. DOT .. Mark("dungeon") .. " a dungeon quest, or a chain that leads to one\n\n"
-			.. Grey("\"taken\": you already have that quest. A dungeon's own list has no signs.")
+			.. Grey("Status \"Active\": you already have that quest. A dungeon's own list has no signs.")
 	  end },
 	{ title = "Quest chains", zones = true,
 	  enter = function() if ns.ShowFirstChain then ns.ShowFirstChain(true) end end,
@@ -321,7 +323,7 @@ local STEPS = {
 	  mark = OurListEntry,
 	  text = Gold("Settings") .. "\n"
 		.. White("Esc > Options > AddOns > Quest Assistant") .. Grey(" (framed on the left)") .. "\n"
-		.. DOT .. "turn each part on or off\n"
+		.. DOT .. "turn the XP on the tracker on or off\n"
 		.. DOT .. White("Show intro again") .. ": this tour\n\n"
 		.. "|cff66ff66That's all. Good luck out there!|r" },
 }
@@ -822,4 +824,6 @@ ev:SetScript("OnEvent", function(_, event)
 			Show(i, 1)
 		end
 	end
+end)
+
 end)

@@ -3,6 +3,8 @@
 -- Moved out of QuestKillXP.lua (200-locals limit of its main chunk).
 local _, ns = ...
 if ns.off then return end -- the old addon is on (Guard.lua)
+-- Run once the saved settings are read, not at all while turned off (Guard.lua).
+ns.Run(function()
 local Plain, Try, QModule = ns.Plain, ns.Try, ns.QModule
 local StartHandDrag, StopHandDrag = ns.StartHandDrag, ns.StopHandDrag
 local log = ns.log
@@ -510,8 +512,11 @@ end
 local ZT_LINE = { 0.6, 0.45, 0.15, 0.45 }
 -- A quest you have taken, in its own column of the lists (user, 2026-12-20:
 -- "in log" read as nonsense, "accepted" not wanted either, and it stood
--- off to the side, not in a column).
-local TAKEN = "taken"
+-- off to the side, not in a column). "Active", not "taken", and the columns
+-- named (user, 2026-12-24: nothing said what "3 / 5" and "taken" were).
+local ACTIVE = "Active"
+local STEP_HEAD, STATUS_HEAD = "Chain step", "Status"
+ns.ACTIVE = ACTIVE
 
 -- Thin vertical lines on the column borders and both edges of a row (or the header).
 local function ColumnLines(f)
@@ -694,6 +699,41 @@ local function RowGrid(f)
 end
 ns.RowGrid, ns.ROW_H = RowGrid, ZT_ROW
 
+-- A column's name and the line before it, on a head row (f); in the zone
+-- table's head colour. Placed by the caller.
+local function HeadCell(f, label)
+	local t = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	t:SetJustifyH("CENTER")
+	t:SetWordWrap(false)
+	t:SetTextColor(0.9, 0.8, 0.5)
+	t:SetText(label)
+	local l = f:CreateTexture(nil, "BORDER")
+	l:SetColorTexture(unpack(ZT_LINE))
+	l:SetWidth(1)
+	return t, l
+end
+
+-- The head row over a list whose only named column is "Status": the zone
+-- hover's and the chain panel's (QuestChain.lua). Its cell as their rows'.
+function ns.StatusHead(parent)
+	local h = CreateFrame("Frame", nil, parent)
+	h:SetHeight(ZT_ROW)
+	local bg = h:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints(h)
+	bg:SetColorTexture(0.45, 0.32, 0.08, 0.35)
+	RowGrid(h)
+	h.log, h.div = HeadCell(h, STATUS_HEAD)
+	h.log:SetPoint("RIGHT", -4, 0)
+	function h:SetColumn(colW)
+		self.log:SetWidth(colW)
+		self.div:ClearAllPoints()
+		self.div:SetPoint("TOPRIGHT", self, "TOPRIGHT", -(4 + colW + 2), 0)
+		self.div:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -(4 + colW + 2), 0)
+	end
+	h:Hide()
+	return h
+end
+
 -- The gap to the windows beside the table (its hover preview, its quest
 -- list). The portrait window's metal sits inside its edges: they come that
 -- much closer (user, 2026-12-12: "the margin from the window is too big").
@@ -742,7 +782,7 @@ local function TipRow(i)
 	r.log:SetPoint("RIGHT", -4, 0)
 	r.log:SetJustifyH("CENTER")
 	r.log:SetTextColor(0.75, 0.75, 0.75)
-	-- The line before the "taken" column.
+	-- The line before the status column.
 	r.div = r:CreateTexture(nil, "BORDER")
 	r.div:SetColorTexture(unpack(ZT_LINE))
 	r.div:SetWidth(1)
@@ -770,6 +810,7 @@ local function MakeZoneTip()
 	zoneTip.hint:SetTextColor(0.5, 0.8, 1)
 	zoneTip.hint:SetText("Click: quest list   Right-click: map")
 	zoneTip.rows = {}
+	zoneTip.head = ns.StatusHead(zoneTip)
 	if zoneWin then zoneWin:HookScript("OnHide", function() zoneTip:Hide() end) end
 	zoneTip:Hide()
 end
@@ -805,13 +846,23 @@ function ns.FillZoneTip(z, hint, owner)
 	zoneTip.hint:SetTextColor(1, 1, 1)
 	zoneTip.hint:SetShown(hint and true or false)
 	local top = hint and 44 or 26
+	local n = math.min(#z.quests, TIP_MAX)
+	-- The status column's name over the rows, when one of them has a status.
+	local hasStatus = false
+	for i = 1, n do hasStatus = hasStatus or (z.quests[i].taken and true or false) end
+	zoneTip.head:SetShown(hasStatus)
+	if hasStatus then
+		zoneTip.head:ClearAllPoints()
+		zoneTip.head:SetPoint("TOPLEFT", zoneTip, "TOPLEFT", 8, -top)
+		zoneTip.head:SetPoint("TOPRIGHT", zoneTip, "TOPRIGHT", -8, -top)
+		top = top + ZT_ROW
+	end
 	for i, r in ipairs(zoneTip.rows) do
 		r:ClearAllPoints()
 		r:SetPoint("TOPLEFT", zoneTip, "TOPLEFT", 8, -top - (i - 1) * ZT_ROW)
 		r:SetPoint("TOPRIGHT", zoneTip, "TOPRIGHT", -8, -top - (i - 1) * ZT_ROW)
 	end
 	zoneTip.top = top
-	local n = math.min(#z.quests, TIP_MAX)
 	local more = #z.quests - n
 	local slots = z.dungeon and 0 or ListSlots(z.quests, n, z.dungeon)
 	local textX = slots == 2 and 46 or slots == 1 and 26 or 6
@@ -828,7 +879,7 @@ function ns.FillZoneTip(z, hint, owner)
 			if ns.MarksAt then ns.MarksAt(r.elite, r.dungeon, slots, 2) end
 		end
 		r.text:SetText(LevelHex(q.level, q.id) .. "[" .. q.level .. "] " .. q.name .. "|r")
-		r.log:SetText(q.taken and TAKEN or "")
+		r.log:SetText(q.taken and ACTIVE or "")
 		r.band:SetShown(q.taken and true or false)
 		r.stripe:SetShown(i % 2 == 0 and not q.taken)
 		r:Show()
@@ -849,14 +900,15 @@ function ns.FillZoneTip(z, hint, owner)
 	end
 	for i = shown + 1, #zoneTip.rows do zoneTip.rows[i]:Hide() end
 	-- As wide as its widest line, as the quest list (user, 2026-12-08).
-	local textW, logW = 0, 0
+	local textW, logW = 0, hasStatus and TextW(zoneTip.head.log) or 0
 	for i = 1, shown do
 		textW = math.max(textW, TextW(zoneTip.rows[i].text))
 		logW = math.max(logW, TextW(zoneTip.rows[i].log))
 	end
-	-- "taken" in a column of its own: as wide as it, its line on every
-	-- row, taken or not (user, 2026-12-20).
+	-- The status in a column of its own: as wide as it, its line on every
+	-- row, a status or not (user, 2026-12-20).
 	local colW = logW > 0 and (logW + 12) or 0
+	if hasStatus then zoneTip.head:SetColumn(colW) end
 	local reserve = logW > 0 and (colW + 10) or 6
 	local W = textX + textW + reserve + 16
 	W = math.max(W, 14 + TextW(zoneTip.title) + 14, (hint and TextW(zoneTip.hint) + 20 or 0))
@@ -1042,6 +1094,13 @@ local function QuestHead(p, i)
 	h.fold:SetPoint("LEFT", 3, 0)
 	h.text = h:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	h.text:SetPoint("LEFT", 20, 0)
+	-- The columns' names, on an open group (FillZoneQuests places them).
+	h.cols, h.divs = {}, {}
+	for d, label in ipairs({ STEP_HEAD, STATUS_HEAD }) do
+		h.cols[d], h.divs[d] = HeadCell(h, label)
+		h.cols[d]:Hide()
+		h.divs[d]:Hide()
+	end
 	-- On the map as large as the quest log's sections beside it
 	-- (LogSections.lua; user, 2026-12-24).
 	if p.forMap then
@@ -1159,14 +1218,14 @@ local function QuestLine(p, i)
 	b.text:SetJustifyH("LEFT")
 	b.text:SetWordWrap(false)
 	b.log = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	b.log:SetPoint("RIGHT", -2, 0)
+	b.log:SetJustifyH("CENTER")
 	b.log:SetTextColor(0.6, 0.6, 0.6)
-	-- The chain step ("2 / 4"): its own column left of "taken", every line's
+	-- The chain step ("2 / 4"): its own column left of the status, every line's
 	-- in line (user, 2026-12-12: one text moved the step when "taken" came).
 	b.step = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	b.step:SetJustifyH("RIGHT")
+	b.step:SetJustifyH("CENTER")
 	b.step:SetTextColor(0.6, 0.6, 0.6)
-	-- Thin lines before the step and "taken" columns, as the zone table's.
+	-- Thin lines before the step and status columns, as the zone table's.
 	b.divs = {}
 	for d = 1, 2 do
 		local l = b:CreateTexture(nil, "BORDER")
@@ -1322,6 +1381,7 @@ function FillZoneQuests(z, p)
 			if g.invert then folded = not fold[g.key] else folded = fold[g.key] and true or false end
 			if find ~= "" then folded = false end   -- searching: everything found shows
 			SetFoldIcon(h.fold, folded)
+			h.open = not folded
 			h:ClearAllPoints()
 			h:SetPoint("TOPLEFT", p.content, "TOPLEFT", 0, -y)
 			h:SetPoint("TOPRIGHT", p.content, "TOPRIGHT", 0, -y)
@@ -1354,7 +1414,7 @@ function FillZoneQuests(z, p)
 					b.level = q.level
 					local st, tot = Step(q)
 					b.step:SetText(st and (st .. " / " .. tot) or "")
-					b.log:SetText(q.taken and TAKEN or "")
+					b.log:SetText(q.taken and ACTIVE or "")
 					b.check:SetChecked(not off[q.id])
 					b:SetAlpha((off[q.id] and 0.6) or (q.soon and 0.75) or 1)
 					b.stripe:SetShown(k % 2 == 0)
@@ -1369,46 +1429,51 @@ function FillZoneQuests(z, p)
 	local fits = y <= QL_MAX * QL_LINE
 	if p.fitHeight then fits = y <= p.fitHeight - p.top - 10 end
 	-- As wide as its widest line (user, 2026-12-08: "widths by content"),
-	-- "taken" after it, and no narrower than the title bar and the hint.
+	-- the status after it, and no narrower than the title bar and the hint.
 	-- Each line keeps room on the right for its own note only: a long
 	-- "after: ..." on one line no longer cuts every other name (user).
-	-- The two right columns ("taken", the step) as wide as their widest;
-	-- a "Not yet" line's reason (in the log column) only on its own line.
+	-- The two right columns (the step, the status) as wide as their widest,
+	-- their names on the open groups' heads included; none with nothing in it.
 	local logCol, stepCol = 0, 0
 	for i = 1, k do
 		local b = p.lines[i]
-		if (b.step:GetText() or "") ~= "" or b.log:GetText() == TAKEN then
-			logCol = math.max(logCol, TextW(b.log))
-		end
+		logCol = math.max(logCol, TextW(b.log))
 		stepCol = math.max(stepCol, TextW(b.step))
 	end
-	local stepRight = 2 + (logCol > 0 and (logCol + 10) or 0)
+	local names = p.heads[1].cols
+	if stepCol > 0 then stepCol = math.ceil(math.max(stepCol, TextW(names[1]))) end
+	if logCol > 0 then logCol = math.ceil(math.max(logCol, TextW(names[2]))) end
+	local stepRight = 5 + (logCol > 0 and (logCol + 10) or 0)
+	-- A row's (or a head's) two cells and the lines before them.
+	local function PlaceColumns(f, step, log)
+		local cells = {
+			{ step, stepCol, stepRight }, -- text, width, from the right edge
+			{ log, logCol, 5 },
+		}
+		for d, c in ipairs(cells) do
+			local t, w, right = c[1], c[2], c[3]
+			local l = f.divs[d]
+			t:ClearAllPoints()
+			t:SetPoint("RIGHT", f, "RIGHT", -right, 0)
+			t:SetWidth(w)
+			t:SetShown(w > 0)
+			l:ClearAllPoints()
+			l:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(right + w + 5), 0)
+			l:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -(right + w + 5), 0)
+			l:SetShown(w > 0)
+		end
+	end
 	local lineW, headW = 0, 0
 	for i = 1, k do
 		local b = p.lines[i]
-		b.step:ClearAllPoints()
-		b.step:SetPoint("RIGHT", -stepRight, 0)
-		-- The column lines.
-		local xs = { stepCol > 0 and (stepRight + stepCol + 5) or false, logCol > 0 and (stepRight - 5) or false }
-		for d = 1, 2 do
-			local l, x = b.divs[d], xs[d]
-			l:ClearAllPoints()
-			if x then
-				l:SetPoint("TOPRIGHT", b, "TOPRIGHT", -x, 0)
-				l:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -x, 0)
-				l:Show()
-			else
-				l:Hide()
-			end
-		end
+		PlaceColumns(b, b.step, b.log)
 		local reserve
 		if (b.step:GetText() or "") ~= "" then
 			reserve = stepRight + stepCol + 10
-		elseif b.log:GetText() == TAKEN then
+		elseif logCol > 0 then
 			reserve = stepRight + 8
 		else
-			local lw = TextW(b.log)
-			reserve = lw > 0 and (lw + 10) or 6
+			reserve = 6
 		end
 		-- the name stops at the step column's line on every row, a step or not
 		-- (user, 2026-12-13: names ran into it)
@@ -1417,7 +1482,20 @@ function FillZoneQuests(z, p)
 		lineW = math.max(lineW, left + TextW(b.text) + reserve)
 	end
 	for gi = 1, #groups do
-		if p.heads[gi]:IsShown() then headW = math.max(headW, 20 + TextW(p.heads[gi].text) + 8) end
+		local h = p.heads[gi]
+		if h:IsShown() then
+			local cols = 0
+			if h.open then
+				PlaceColumns(h, h.cols[1], h.cols[2])
+				cols = stepCol > 0 and (stepRight + stepCol + 5) or logCol > 0 and stepRight or 0
+			else
+				for d = 1, 2 do
+					h.cols[d]:Hide()
+					h.divs[d]:Hide()
+				end
+			end
+			headW = math.max(headW, 20 + TextW(h.text) + 8 + cols)
+		end
 	end
 	local edge = fits and 16 or 36
 	local W = math.max(lineW, headW) + edge
@@ -1601,7 +1679,7 @@ local function ZoneColumns(k, compact, minW)
 	local function HeadW(key) return hc[key] and TextW(hc[key]) or 0 end
 	local name, lo, hi, one, count, xp, elite, dungeon, log, done =
 		TextW(zoneWin.headZone) + 12, 0, 0, HeadW("Levels"), HeadW("Quests"), HeadW("XP"), math.max(ZT_ICON, HeadW("elite")), math.max(ZT_ICON, HeadW("dungeon")),
-		HeadW("Taken"), HeadW("Done")
+		HeadW(ACTIVE), HeadW("Done")
 	for i = 1, k do
 		local r = zoneRows[i]
 		name = math.max(name, TextW(r.name))
@@ -2155,7 +2233,7 @@ local function MakeZoneWin()
 		{ 1, 2, "Levels", nil, nil, "levels" }, { 2, 3, "Quests", nil, nil, "quests" },
 		{ 3, 4, "XP", "xp", "XP from the quests listed", "xp" },
 		{ 4, 5, nil, "elite", "Elite", "elite" }, { 5, 6, nil, "dungeon", "Dungeon", "dungeon" },
-		{ 6, 7, "Taken", nil, "Quests of the zone you have taken; in green, those done, to turn in", "log" },
+		{ 6, 7, ACTIVE, nil, "Quests of the zone you are on; in green, those done, to turn in", "log" },
 		{ 7, 8, "Done", "done", "Quests of the zone done / all for you, any level", "done" },
 	}) do
 		local h = Cell(th, "GameFontHighlight", c[1], c[2])
@@ -2404,3 +2482,5 @@ ns.ShowFirstChain = function(on)
 	end
 	if ns.ShowFirstZoneQuests then ns.ShowFirstZoneQuests(true) end
 end
+
+end)

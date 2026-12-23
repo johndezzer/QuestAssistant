@@ -3,6 +3,8 @@
 -- Moved out of QuestKillXP.lua (200-locals limit of its main chunk).
 local _, ns = ...
 if ns.off then return end -- the old addon is on (Guard.lua)
+-- Run once the saved settings are read, not at all while turned off (Guard.lua).
+ns.Run(function()
 local Plain, Num, Try = ns.Plain, ns.Num, ns.Try
 local QuestRewardXP, log = ns.QuestRewardXP, ns.log
 -- The saved table (QuestAssistantDB), read through: it is set on login.
@@ -240,8 +242,7 @@ end
 -- do not fit are hidden by the game, as when it runs out of room. Shown
 -- with our look (mouse over the tracker); not for Questie's tracker (it
 -- has a sizer of its own); out of combat only (the tracker holds quest item
--- buttons). DB.trackerHeight: the height set (nil: the game's own);
--- DB.noTrackerGrip: no grip.
+-- buttons). DB.trackerHeight: the height set (nil: the game's own).
 local grip
 local gripSizing = false     -- the grip is being dragged
 local MIN_H = 120
@@ -349,7 +350,7 @@ end
 -- The grip in the corner of the area the mouse counts as over the tracker
 -- (inside it, so pointing at the grip keeps our look on).
 local function PlaceGrip(show, area)
-	if not show or not area or DB.noTrackerGrip then
+	if not show or not area then
 		if grip and not gripSizing then grip:Hide() end
 		return
 	end
@@ -510,7 +511,7 @@ local function UpdateTrackerXP()
 				l:SetText((r.mark or "") .. Num(r.xp) .. " XP")
 				l:SetJustifyH("LEFT")
 				if r.done then l:SetTextColor(0.4, 1, 0.4) else l:SetTextColor(1, 0.82, 0) end
-				l:SetAlpha((r.done and not DB.noTrackerSort) and 0.5 or 1)
+				l:SetAlpha(r.done and 0.5 or 1)
 				l:Show()
 				colW = math.max(colW, l:GetStringWidth() or 0)
 				items[#items + 1] = { l = l, top = t.top, bottom = t.top - (l:GetStringHeight() or 12), done = r.done }
@@ -549,7 +550,7 @@ local function UpdateTrackerXP()
 		-- Ready quests at half alpha: the quest's own block (title, lines, icon)
 		-- when its title sits in a frame holding only this quest; else just its
 		-- text lines (title down to the next quest's title).
-		if not DB.noTrackerSort then
+		do
 			local titles, perParent = {}, {}
 			for i, t in ipairs(rows) do
 				if t.quest then
@@ -1051,7 +1052,6 @@ end
 
 function SortTracker()
 	local QL = C_QuestLog
-	if DB.noTrackerSort then sortApplied = "" return end
 	if not (QL and QL.GetNumQuestWatches and QL.GetQuestIDForQuestWatchIndex
 		and QL.AddQuestWatch and QL.RemoveQuestWatch) then return end
 	if InCombatLockdown and InCombatLockdown() then return end
@@ -1184,3 +1184,5 @@ do
 		Soon()
 	end)
 end
+
+end)
