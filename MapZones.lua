@@ -85,6 +85,74 @@ local function Panel()
 	if f and f:IsShown() and f:IsVisible() and (f:GetWidth() or 0) > 100 then return f end
 end
 
+-- Other addons' buttons where these tabs go, down the map's right edge
+-- (user, 2026-12-15: Spoken's "Show Place Story" lay under the Quest log
+-- tab): read off the screen, whoever made them, as Spoken itself does; these
+-- tabs start one gap under the lowest of them. Buttons only (narrower than
+-- 100), not panels standing beside the map. Each one found is watched, so
+-- the tabs move again when it shows or hides.
+local TAB_W = 32
+local watched = setmetatable({}, { __mode = "k" })
+local PaintTabsSoon
+local function Watch(c)
+	if watched[c] or not c.HookScript then return end
+	watched[c] = true
+	local function Again() C_Timer.After(0, function() if PaintTabsSoon then PaintTabsSoon() end end) end
+	c:HookScript("OnShow", Again)
+	c:HookScript("OnHide", Again)
+end
+local function OthersShift(outside)
+	local f = WorldMapFrame
+	local scale = f:GetEffectiveScale()
+	local right, top = f:GetRight(), f:GetTop()
+	if not (right and top) then return 0 end
+	local x1, x2
+	if outside then x1, x2 = right + 1, right + 1 + TAB_W else x1, x2 = right - 6 - TAB_W, right - 6 end
+	local ours = {}
+	for _, t in pairs(tabs or {}) do ours[t] = true end
+	if _G.RecipeAssistantMapTab then ours[_G.RecipeAssistantMapTab] = true end
+	local found = {}
+	local function Look(parent)
+		if type(parent) ~= "table" or not parent.GetChildren then return end
+		-- one by one in a pcall, the game's forbidden frames skipped: UIParent
+		-- has some, and touching one is an error
+		local function One(c)
+			if ours[c] or (c.IsForbidden and c:IsForbidden()) or not c.GetLeft or not c:IsVisible()
+				or c:GetFrameStrata() == "TOOLTIP" or (c.IsObjectType and c:IsObjectType("GameTooltip")) then
+				return
+			end
+			local l, r, tp, b = c:GetLeft(), c:GetRight(), c:GetTop(), c:GetBottom()
+			if not (l and r and tp and b) then return end
+			local k = c:GetEffectiveScale() / scale
+			l, r, tp, b = l * k, r * k, tp * k, b * k
+			if r - l > 12 and r - l < 100 and tp - b > 12 and tp - b < 100
+				and l < x2 and r > x1 and tp <= top + 12 then
+				found[#found + 1] = { c = c, top = tp, bottom = b }
+			end
+		end
+		for _, c in ipairs({ parent:GetChildren() }) do pcall(One, c) end
+	end
+	Look(UIParent) Look(f) Look(f.BorderFrame) Look(_G.QuestMapFrame)
+	-- The tabs' band, from the first tab's top down past the last; pushed
+	-- down under whatever stands in it, until nothing does.
+	local shift, n = 0, 3
+	for _ = 1, 6 do
+		local bandTop = top + TAB_TOP - shift + 2
+		local bandBottom = bandTop - n * TAB_STEP - 4
+		local lowest
+		for _, e in ipairs(found) do
+			if e.top > bandBottom and e.bottom < bandTop then
+				Watch(e.c)
+				if not lowest or e.bottom < lowest then lowest = e.bottom end
+			end
+		end
+		if not lowest then break end
+		shift = math.ceil(top + TAB_TOP - lowest + 8)
+	end
+	return math.max(0, shift)
+end
+QuestAssistant_MapTabShift = function() return tabs and tabs.log and tabs.log.shift or 0 end
+
 local function PaintTabs()
 	if not tabs then return end
 	local show = WorldMapFrame:IsShown() and Panel() ~= nil
@@ -111,20 +179,30 @@ local function PaintTabs()
 		end
 		ToBorder()
 	end
+	local shift = 0
+	if show then
+		local ok, v = pcall(OthersShift, outside)
+		if ok and type(v) == "number" then shift = v end
+	end
+	local moved
 	for key, t in pairs(tabs) do
-		if show and t.outside ~= outside then
-			t.outside = outside
+		if show and (t.outside ~= outside or t.shift ~= shift) then
+			moved = moved or t.shift ~= shift
+			t.outside, t.shift = outside, shift
 			t:ClearAllPoints()
 			if outside then
-				t:SetPoint("TOPLEFT", f, "TOPRIGHT", 1, TAB_TOP - (t.index - 1) * TAB_STEP)
+				t:SetPoint("TOPLEFT", f, "TOPRIGHT", 1, TAB_TOP - shift - (t.index - 1) * TAB_STEP)
 			else
-				t:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, TAB_TOP - (t.index - 1) * TAB_STEP)
+				t:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, TAB_TOP - shift - (t.index - 1) * TAB_STEP)
 			end
 		end
 		t:SetShown(show)
 		t:SetChecked((emptyZone and "log" or Tab()) == key)
 	end
+	-- Recipe Assistant's tab, the third in the row, goes with them
+	if moved and RecipeAssistant_PlaceMapTab then pcall(RecipeAssistant_PlaceMapTab) end
 end
+PaintTabsSoon = function() pcall(PaintTabs) end
 
 ns.PaintMapTabs = PaintTabs   -- LogSections.lua: the panel got wider or narrower
 
