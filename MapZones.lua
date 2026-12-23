@@ -102,7 +102,7 @@ local function Watch(c)
 	c:HookScript("OnHide", Again)
 end
 local function OthersShift(outside)
-	local f = WorldMapFrame
+	local f = WorldMapFrame.BorderFrame or WorldMapFrame   -- the tabs' edge (PaintTabs)
 	local scale = f:GetEffectiveScale()
 	local right, top = f:GetRight(), f:GetTop()
 	if not (right and top) then return 0 end
@@ -132,7 +132,7 @@ local function OthersShift(outside)
 		end
 		for _, c in ipairs({ parent:GetChildren() }) do pcall(One, c) end
 	end
-	Look(UIParent) Look(f) Look(f.BorderFrame) Look(_G.QuestMapFrame)
+	Look(UIParent) Look(WorldMapFrame) Look(WorldMapFrame.BorderFrame) Look(_G.QuestMapFrame)
 	-- The tabs' band, from the first tab's top down past the last; pushed
 	-- down under whatever stands in it, until nothing does.
 	local shift, n = 0, 3
@@ -150,6 +150,17 @@ local function OthersShift(outside)
 		shift = math.ceil(top + TAB_TOP - lowest + 8)
 	end
 	return math.max(0, shift)
+end
+-- Every child of the screen is looked at: once a second at most, and at once
+-- when the edge moved or a watched button came or went.
+local shiftAt, shiftEdge, shiftWas
+local function Shift(outside)
+	local edge = (WorldMapFrame.BorderFrame or WorldMapFrame):GetRight()
+	if not shiftAt or GetTime() - shiftAt >= 1 or shiftEdge ~= edge then
+		local ok, v = pcall(OthersShift, outside)
+		shiftAt, shiftEdge, shiftWas = GetTime(), edge, ok and type(v) == "number" and v or 0
+	end
+	return shiftWas
 end
 QuestAssistant_MapTabShift = function() return tabs and tabs.log and tabs.log.shift or 0 end
 
@@ -179,15 +190,11 @@ local function PaintTabs()
 		end
 		ToBorder()
 	end
-	local shift = 0
-	if show then
-		local ok, v = pcall(OthersShift, outside)
-		if ok and type(v) == "number" then shift = v end
-	end
+	local shift = show and Shift(outside) or 0
 	local moved
 	for key, t in pairs(tabs) do
 		if show and (t.outside ~= outside or t.shift ~= shift) then
-			moved = moved or t.shift ~= shift
+			moved = true
 			t.outside, t.shift = outside, shift
 			t:ClearAllPoints()
 			if outside then
@@ -202,7 +209,10 @@ local function PaintTabs()
 	-- Recipe Assistant's tab, the third in the row, goes with them
 	if moved and RecipeAssistant_PlaceMapTab then pcall(RecipeAssistant_PlaceMapTab) end
 end
-PaintTabsSoon = function() pcall(PaintTabs) end
+PaintTabsSoon = function()
+	shiftAt = nil
+	pcall(PaintTabs)
+end
 
 ns.PaintMapTabs = PaintTabs   -- LogSections.lua: the panel got wider or narrower
 
