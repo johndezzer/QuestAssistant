@@ -60,13 +60,14 @@ local function ExampleTooltip(on)
 	tt:SetOwner(UIParent, "ANCHOR_NONE")
 	tt:ClearAllPoints()
 	tt:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
-	tt:AddDoubleLine("Gelkis Windchaser", "19 |cff999999kills ·|r 4,210 |cff999999XP|r", 1, 0.1, 0.1, 1, 1, 1)
+	tt:AddLine("Gelkis Windchaser", 1, 0.1, 0.1)
 	tt:AddLine("Level 33 Humanoid", 1, 1, 1)
 	tt:AddLine(" ")
 	tt:AddLine("[33] Magram Alliance", 1, 0.82, 0)
 	tt:AddLine("   Gelkis centaur slain: 7/12", 0.8, 0.8, 0.8)
 	tt:AddLine(" ")
-	tt:AddLine("   |cff999999Left:|r 5 |cff999999kills,|r 1,100 |cff999999XP|r", 1, 1, 1)
+	tt:AddLine("   |cff999999Killed:|r 19 |cff999999kills,|r 4,210 |cff999999XP|r", 1, 1, 1)
+	tt:AddLine("   |cff999999Left:|r      5 |cff999999kills,|r 1,100 |cff999999XP|r", 1, 1, 1)
 	tt:Show()
 end
 
@@ -299,8 +300,8 @@ local STEPS = {
 	  leave = function() ExampleTooltip(false) end,
 	  target = function() return Visible(exampleTip) end,
 	  text = Gold("How many more to kill?") .. "\n"
-		.. Gold("Hover") .. " a mob your quest needs. Its tooltip shows:\n"
-		.. DOT .. "right of its name: kills for this quest so far, and their XP\n"
+		.. Gold("Hover") .. " a mob your quest needs. Its tooltip gets two lines:\n"
+		.. DOT .. White("Killed") .. ": kills for this quest so far, and their XP\n"
 		.. DOT .. White("Left") .. ": kills still needed, and the XP they'll bring\n\n"
 		.. Grey("The tooltip shown here is an example.") },
 	{ title = "/way",

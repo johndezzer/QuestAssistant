@@ -1831,19 +1831,6 @@ local function OnLoot()
 	end
 end
 
--- Kills and XP on the right of the mob's name, not a line of their own
--- (user, 2026-12-14: the tooltip was empty on the right, the line apart).
-local function PutRight(tooltip, text)
-	local fs = tooltip.GetName and _G[(tooltip:GetName() or "") .. "TextRight1"]
-	if not fs then tooltip:AddLine("   " .. text, 1, 1, 1) return end
-	local old = fs:IsShown() and Plain(fs:GetText())
-	if type(old) == "string" and old ~= "" then text = old .. "   " .. text end
-	fs:SetText(text)
-	fs:SetTextColor(1, 1, 1)
-	fs:Show()
-	tooltip:Show()
-end
-
 local function AddDropForecast(tooltip, data)
 	if tooltip ~= GameTooltip or DB.noDropForecast then return end
 	if IsInInstance and IsInInstance() then return end
@@ -1873,7 +1860,7 @@ local function AddDropForecast(tooltip, data)
 			end
 		end
 		if allK > 0 then
-			PutRight(tooltip, Num(allK) .. " |cff999999kills ·|r " .. Num(allX) .. " |cff999999XP|r")
+			tooltip:AddLine("   " .. Num(allK) .. " |cff999999kills,|r " .. Num(allX) .. " |cff999999XP|r", 1, 1, 1)
 		end
 	end
 
@@ -1941,28 +1928,17 @@ local function AddDropForecast(tooltip, data)
 	if forecasts > 1 then
 		for _, l in ipairs(lines) do if not l.total and l.desc then l.label = l.desc .. ":" end end
 	end
-	-- the quest's kills so far: right of the name; the forecasts stay below
-	local left = {}
-	for _, l in ipairs(lines) do
-		if l.total then
-			local text = l.kills:gsub(",|r$", " ·|r") .. " " .. l.xp
-			if l.finished then text = "|cff66ff66" .. text:gsub("|r", "|r|cff66ff66") .. "|r" end
-			PutRight(tooltip, text)
-		else
-			left[#left + 1] = l
-		end
-	end
-	if #left > 0 then
+	if #lines > 0 then
 		-- A table: labels in one column, kills in the next, XP in the last,
 		-- lined up by padding with spaces to the widest cell (measured in the
 		-- tooltip's own font). A blank line keeps it apart from the count.
 		local w1, w2 = 0, 0
-		for _, l in ipairs(left) do
+		for _, l in ipairs(lines) do
 			w1 = math.max(w1, TextWidth(l.label))
 			w2 = math.max(w2, TextWidth(l.kills))
 		end
 		tooltip:AddLine(" ")
-		for _, l in ipairs(left) do
+		for _, l in ipairs(lines) do
 			local r, g, b = 1, 1, 1
 			if l.finished then r, g, b = 0.4, 1, 0.4 end
 			tooltip:AddLine("   |cff999999" .. PadTo(l.label, w1) .. "|r " .. PadTo(l.kills, w2) .. " " .. l.xp, r, g, b)
