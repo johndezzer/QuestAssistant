@@ -94,9 +94,9 @@ local function CollectSeen(tracker)
 	return seen
 end
 
--- Our look on the tracker only under the mouse (user's experiment,
--- 2026-11-29; option DB.trackerAlways turns it back on for good). Not
--- hovered: the game's own tracker, nothing of ours on it.
+-- Our look on the tracker: always there by default (DB.trackerAlways, set on
+-- login in QuestKillXP.lua). Option "Only under the mouse" turns that off; not
+-- hovered then: the game's own tracker, nothing of ours on it.
 local trackHover = false
 local trackArea          -- {l, r, t, b} on UIParent: where the mouse counts as over the tracker
 
@@ -168,7 +168,9 @@ end
 -- Room for the "In progress" row (user chose it; always on, no option, 2026-12-07): the
 -- tracker's ready quests one row down. Each ready quest's own frame (block)
 -- gets its anchors moved by SHIFT; a block anchored to another moved one goes
--- along with it. Out of combat only (blocks may hold quest item buttons).
+-- along with it. In combat too (user, 2026-12-25: the row lay over the quests
+-- during a fight), except a block the game protects then (a quest item button
+-- in it or in one below it): that one waits for the fight's end.
 -- When the game lays the tracker out again, its new places are taken as the
 -- originals and shifted anew; blocks no longer wanted are put back.
 local ShiftBlocks
@@ -196,21 +198,31 @@ local function Chained(pts, want)
 	return false
 end
 
+local function CanMove(b)
+	if not (InCombatLockdown and InCombatLockdown()) then return true end
+	local ok, prot = pcall(b.IsProtected, b)
+	return ok and not prot
+end
+
 function ShiftBlocks(want)
-	if InCombatLockdown and InCombatLockdown() then return false end
 	local moved = false
 	for b, s in pairs(shifted) do
 		local now = Points(b)
 		local still = now[1] and math.abs(now[1][5] - s.y1) < 0.5
 		if not want[b] or Chained(now, want) then
-			if still then pcall(Set, b, s.pts, 0); moved = true end
-			shifted[b] = nil
+			if not still then
+				shifted[b] = nil
+			elseif CanMove(b) then
+				pcall(Set, b, s.pts, 0)
+				shifted[b] = nil
+				moved = true
+			end   -- else put back once it can be moved
 		elseif not still then
 			shifted[b] = nil   -- laid out again by the game: shifted anew below
 		end
 	end
 	for b in pairs(want) do
-		if not shifted[b] then
+		if not shifted[b] and CanMove(b) then
 			local pts = Points(b)
 			if pts[1] and not Chained(pts, want) and pcall(Set, b, pts, -SHIFT) then
 				shifted[b] = { pts = pts, y1 = pts[1][5] - SHIFT }
@@ -242,7 +254,12 @@ end
 -- do not fit are hidden by the game, as when it runs out of room. Shown
 -- with our look (mouse over the tracker); not for Questie's tracker (it
 -- has a sizer of its own); out of combat only (the tracker holds quest item
--- buttons). DB.trackerHeight: the height set (nil: the game's own).
+-- buttons). DB.trackerLimit: the height set (nil: the game's own: as long as
+-- its quests need, down to the bottom of the screen).
+-- The height set before 2026-12-24 (trackerHeight) is forgotten: it cut the
+-- list to two quests long after it was dragged (user: "why does the height not
+-- follow the number of quests by itself?").
+if type(QuestAssistantDB) == "table" then QuestAssistantDB.trackerHeight = nil end
 local grip
 local gripSizing = false     -- the grip is being dragged
 local MIN_H = 120
@@ -274,11 +291,22 @@ local function ApplyTrackerHeight(h)
 	return true
 end
 
+-- A zone's quests all put on the tracker (LogSections.lua's ticks): if the
+-- height set leaves no room for some, it is forgotten.
+function ns.TrackerRoom()
+	local f, quests = _G.ObjectiveTrackerFrame, _G.QuestObjectiveTracker
+	if not (DB.trackerLimit and f and quests and CanSize(f)) then return end
+	if not Try(quests.HasSkippedBlocks, quests) then return end
+	DB.trackerLimit = nil   -- first: the hook below would put it back
+	ApplyTrackerHeight(nil)
+	if ns.UpdateTrackerXP then pcall(ns.UpdateTrackerXP) end
+end
+
 do
 	local f = _G.ObjectiveTrackerFrame
 	if f and f.UpdateHeight and hooksecurefunc then
 		hooksecurefunc(f, "UpdateHeight", function(self)
-			local h = DB.trackerHeight
+			local h = DB.trackerLimit
 			if h and CanSize(self) then pcall(self.SetHeight, self, h) end
 		end)
 	end
@@ -320,7 +348,7 @@ local function MakeGrip()
 		wait = 0
 		local h = HeightAtCursor()
 		if h and ApplyTrackerHeight(h) then
-			DB.trackerHeight = h
+			DB.trackerLimit = h
 			if ns.UpdateTrackerXP then pcall(ns.UpdateTrackerXP) end
 		end
 	end
@@ -339,7 +367,7 @@ local function MakeGrip()
 	grip:SetScript("OnClick", function()
 		if InCombatLockdown and InCombatLockdown() then return end
 		-- Cleared first: the hook on the game's UpdateHeight would put it back.
-		DB.trackerHeight = nil
+		DB.trackerLimit = nil
 		ApplyTrackerHeight(nil)
 		if ns.UpdateTrackerXP then pcall(ns.UpdateTrackerXP) end
 	end)
@@ -372,7 +400,7 @@ do
 	pcall(ev.RegisterEvent, ev, "EDIT_MODE_LAYOUTS_UPDATED")
 	ev:SetScript("OnEvent", function()
 		C_Timer.After(1, function()
-			if DB.trackerHeight then ApplyTrackerHeight(DB.trackerHeight) end
+			if DB.trackerLimit then ApplyTrackerHeight(DB.trackerLimit) end
 		end)
 	end)
 end
@@ -833,7 +861,10 @@ local function UpdateTrackerXP()
 	end
 	-- Not on Questie's tracker (no room made there: it would cover a line);
 	-- the In progress sum is then on the plate under the list.
-	local stripShown = divY ~= nil and colLeft ~= nil and pendingTotal > 0 and not isQuestie
+	local stripWanted = divY ~= nil and colLeft ~= nil and pendingTotal > 0 and not isQuestie
+	-- Never over the quests: only once the ready ones are moved down (below;
+	-- then all is measured again). Until then its sum is on that plate too.
+	local stripShown = stripWanted and (gapTop - gapBot) >= 24
 	do
 		local d = readyDivider
 		if stripShown then
@@ -841,7 +872,7 @@ local function UpdateTrackerXP()
 			-- 24 high (user: room above and below the text), just under the last
 			-- quest in progress; the rest of the gap stays free above the first
 			-- ready quest (its padding).
-			local gap = (gapTop or divY) - (gapBot or divY)
+			local gap = gapTop - gapBot
 			local top = (gap >= 30) and (gapTop - 3) or (divY + 12)
 			local bot = top - 24
 			local mid = (top + bot) / 2
@@ -1019,7 +1050,7 @@ local function UpdateTrackerXP()
 	PlaceGrip(custom and not isQuestie and tracker and tracker:IsVisible() and not DB.noTrackerXP, trackArea)
 	-- Ready quests a row down for the "In progress" row; once moved, all is
 	-- measured again (our labels follow the moved lines).
-	local want = stripShown and readyBlocks or {}
+	local want = stripWanted and readyBlocks or {}
 	if ShiftBlocks(want) and not reShift then
 		reShift = true
 		pcall(UpdateTrackerXP)
@@ -1041,6 +1072,10 @@ local SortTracker
 do
 local sortApplied = ""
 
+-- Quests taken off and put back are in the order they were put back, though
+-- they are the same ones: set the order again (LogSections.lua's ticks).
+function ns.ForgetTrackerOrder() sortApplied = "" end
+
 local function Watches()
 	local QL, out = C_QuestLog, {}
 	for i = 1, (tonumber(Plain(Try(QL.GetNumQuestWatches))) or 0) do
@@ -1056,7 +1091,10 @@ function SortTracker()
 		and QL.AddQuestWatch and QL.RemoveQuestWatch) then return end
 	if InCombatLockdown and InCombatLockdown() then return end
 	local cur = Watches()
-	if #cur < 2 then return end
+	if #cur < 2 then
+		sortApplied = ""   -- the same quests put back later: in order again
+		return
+	end
 	local items = {}
 	for pos, id in ipairs(cur) do
 		local info = log[id]
@@ -1164,7 +1202,7 @@ do
 		return true
 	end
 	local ev = CreateFrame("Frame")
-	for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "UI_SCALE_CHANGED",
+	for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "UI_SCALE_CHANGED",
 		"DISPLAY_SIZE_CHANGED", "EDIT_MODE_LAYOUTS_UPDATED" }) do
 		pcall(ev.RegisterEvent, ev, e)
 	end

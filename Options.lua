@@ -175,7 +175,7 @@ local function MakeOptions()
 		"Adds a column to the quest tracker with the XP each quest gives, and two totals: in progress and ready to turn in.",
 		function() return not DB.noTrackerXP end,
 		function(v) DB.noTrackerXP = not v; UpdateTrackerXP() end)
-	-- The user's experiment: the game's own tracker, ours only under the mouse.
+	-- Off by default. On: the game's own tracker, ours only under the mouse.
 	Card("hover", "Only under the mouse",
 		"Shows the XP column and totals only while the mouse is over the tracker. Off: always there.",
 		function() return not DB.trackerAlways end,

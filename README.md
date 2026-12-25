@@ -81,15 +81,15 @@ line, or right-click it to share it with your group.
 **The problem:** you can't tell how close your next level is once the
 quests in your log are handed in, or which of them are worth finishing.
 
-- **XP bar.** Drawn over the game's own: this level's XP, the part from
-  kills, the quests ready to hand in, the tracked quests not done yet, and
-  rested XP, each in its own colour. It shows when the mouse is over it.
+- **XP bar.** The game's own, with dashed lines and numbers on it: the part
+  from kills, the quests ready to hand in, the tracked quests not done yet,
+  and rested XP, each in its own colour. Always there.
   Right-click it for XP by level, by zone and all time; left-click for the
   Experience window.
-- **Quest tracker.** Move the mouse over the tracker and each quest's XP
-  shows beside it, with totals at the bottom. Unfinished quests come first,
-  lowest level on top; ready ones go below a green line, dimmed. The elite
-  and dungeon signs are here too.
+- **Quest tracker.** Each quest's XP stands beside it, with totals at the
+  bottom; an option shows them only under the mouse. Unfinished quests come
+  first, lowest level on top; ready ones go below a green line, dimmed. The
+  elite and dungeon signs are here too.
 - **Mob tooltips.** Hover a mob your quest needs: how many you've killed
   and how many are left, with the XP of each. Other mobs show your
   all-time kills, the XP, and drop rates from your own kills. In a group

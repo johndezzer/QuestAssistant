@@ -21,7 +21,7 @@ local LOOK = {
 	prof = { name = "Professions", icon = "Interface\\Icons\\Trade_BlackSmithing", r = 0.56, g = 0.81, b = 0.42 },
 }
 local LINE_H = 24                        -- a section's line
-local BADGE = 24                         -- right of the list's rows: a section's number of quests, in a circle
+local BADGE = 24                         -- right of the list's rows: a section's number of tracked quests, in a circle
 local ABOVE, ABOVE_FIRST = 10, 6         -- the space over it
 local HEAD_GAP, AFTER_QUEST = 6, 4       -- over a header, as the game has it
 
@@ -125,6 +125,7 @@ end
 -- ------------------------------------------------------------ the sections' lines
 local clip            -- UIParent's, over the list and cut to it
 local lines = {}      -- by section: its line
+local ticks = {}      -- a header's tick each: all its quests on the tracker
 local Refresh
 
 local function Folds()
@@ -148,6 +149,9 @@ local function MouseInside()
 			l:EnableMouse(top >= -LINE_H / 2 and top + LINE_H / 2 <= h)
 		end
 	end
+	for _, t in ipairs(ticks) do
+		if t:IsShown() then t:EnableMouse(t.y >= scroll and t.y <= scroll + h) end
+	end
 end
 
 local function Line(kind)
@@ -168,7 +172,8 @@ local function Line(kind)
 	if file and size then name:SetFont(file, size + 2, flags) end   -- 2 over the game's large (user)
 	name:SetText(look.name)
 	name:SetTextColor(look.r, look.g, look.b)
-	-- How many quests, in a circle right of the plus (user, 2026-12-24).
+	-- How many of its quests are tracked, in a circle right of the plus
+	-- (user, 2026-12-24, 2026-12-25).
 	local DISC = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 	local ring = l:CreateTexture(nil, "BORDER")
 	ring:SetTexture(DISC)
@@ -211,7 +216,9 @@ end
 -- (user, 2026-12-24). Only the panel and the window's border grow, to the
 -- right: the map frame keeps its size, else the game works the map's scale
 -- out anew for it. A quest's page keeps the game's width: it is made for it.
-local WIDE = 175   -- the names' column holds the game's objectives, 205 wide, whole
+-- As wide as its columns need (user, 2026-12-25: the names' one took all the
+-- room left over): worked out by Arrange.
+local need = 62
 local extra = 0       -- how much wider it is now
 local own             -- the panel as the game has it: its width and points
 
@@ -220,7 +227,7 @@ local function Widen()
 	local border = map.BorderFrame
 	if not own then return end
 	local details = log.QuestsFrame and log.QuestsFrame.DetailsFrame
-	local want = (not log:IsShown() or details and details:IsShown()) and 0 or WIDE
+	local want = (not log:IsShown() or details and details:IsShown()) and 0 or need
 	if want == extra then return end
 	if InCombatLockdown() and (log:IsProtected() or border:IsProtected()) then return end
 	extra = want
@@ -234,15 +241,19 @@ end
 
 -- ------------------------------------------------------------ the XP column
 -- On each section and header: the XP of its quests ready to turn in (green)
--- and of those in progress (yellow), as the tracker and the XP bar count them
--- (user, 2026-12-24). A line between the two, no stroke; a quest's own XP
--- under its colour's; its "(Elite)" has a column of its own before them.
--- The numbers keep to their columns' right edge, the signs to the
--- middle. Thin lines around the quests and between the columns.
+-- and of those in progress (yellow), as the tracker and the XP bar count them:
+-- the tracked ones only (user, 2026-12-24, 2026-12-25). One column (user,
+-- 2026-12-25): a quest's own XP in its colour; on a section or a header
+-- "green / yellow", to the left over the empty room there, so no lines
+-- between columns on those. Before it a narrow column with the quest's signs,
+-- the zone lists' own (elite dragon, dungeon eye), in place of the game's
+-- "(Elite)", "(Dungeon)". Thin lines around the quests and between the columns.
 local RIGHT = 298                        -- the headers' right edge, in the list as the game has it
 local HEAD_W, QUEST_W = 289, 290         -- a header's and a quest row's width
 local SIGN_W = 26                        -- the plus's button with its margin
 local GAP = 4
+local NAME_END = 244                     -- the names' column ends here: the game's objectives, 205 wide, whole
+local ICON = 16                          -- a quest's sign
 local rows, labels = {}, {}              -- rows: { quests, line (a section's), head or quest (the game's row), y (its middle) }
 
 -- 850, 3.7k, 12.25k
@@ -251,14 +262,21 @@ local function Short(n)
 	return (("%.2f"):format(n / 1000):gsub("0+$", ""):gsub("%.$", "")) .. "k"
 end
 
-local GREEN, YELLOW = { 0.4, 1, 0.4 }, { 1, 0.82, 0 }
+-- "1.95k / 10.9k": ready green, in progress yellow; one of them alone, or "".
+local function Sums(ready, pending)
+	local a = ready > 0 and "|cff66ff66" .. Short(ready) .. "|r" or ""
+	local b = pending > 0 and "|cffffd100" .. Short(pending) .. "|r" or ""
+	return a .. (a ~= "" and b ~= "" and "|cff999999 / |r" or "") .. b
+end
+
 local function Label(i)
 	local l = labels[i]
 	if l then return l end
-	l = {}
-	for key, c in pairs({ ready = GREEN, pending = YELLOW }) do
-		l[key] = clip:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-		l[key]:SetTextColor(c[1], c[2], c[3])
+	l = { xp = clip:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall") }
+	for _, key in ipairs({ "elite", "dungeon" }) do
+		l[key] = clip:CreateTexture(nil, "ARTWORK")
+		l[key]:SetSize(ICON, ICON)
+		l[key]:Hide()
 	end
 	labels[i] = l
 	return l
@@ -272,83 +290,211 @@ local function NameRoom(f, gap)
 	if f.ButtonText and f.CollapseButton then f.ButtonText:SetPoint("RIGHT", f.CollapseButton, "LEFT", -gap, 0) end
 end
 
--- A quest's signs, right to left: the game's word ("(Elite)", "(Dungeon)"),
--- and its icons, which this client leaves out.
-local function Signs(f)
-	local out, w = {}, 0
-	for _, t in ipairs({ f.TagText, f.TagTexture, f.StorylineTexture }) do
-		if t:IsShown() then
-			out[#out + 1] = t
-			w = w + (t.GetStringWidth and t:GetStringWidth() or t:GetWidth()) + (#out > 1 and 2 or 0)
-		end
+-- A quest's signs as in the tracker and the zone lists (QuestChain.lua); the
+-- game's own tag until Questie has loaded.
+local TAG_ELITE, TAG_DUNGEON = 1, 81
+local function Marks(q)
+	local elite, dungeon
+	if ns.QuestMarks then elite, dungeon = ns.QuestMarks(q, false) end
+	if not (elite or dungeon) and C_QuestLog.GetQuestTagInfo then
+		local tag = Try(C_QuestLog.GetQuestTagInfo, q)
+		local id = type(tag) == "table" and tag.tagID
+		elite, dungeon = id == TAG_ELITE, id == TAG_DUNGEON and "dungeon" or nil
 	end
-	return out, w
+	return elite and "elite" or nil, dungeon
 end
 
--- A quest's row as wide as the headers: its name up to `nameTo`, its signs
--- around `signsMid` (in the list); without them as the game has it. The name
--- may take another number of lines then: the row's height follows (the game
--- worked it out for the name as it was).
-local function ShapeQuest(f, nameTo, signsMid)
-	local box, tag, story, text, word = f.Checkbox, f.TagTexture, f.StorylineTexture, f.Text, f.TagText
-	if not (box and tag and story and text and word) then return end
+-- A quest's row as wide as the headers, its name up to `nameTo` (in the
+-- list), the game's own signs unseen. The name may take another number of
+-- lines then: the row's height follows (the game worked it out for the name
+-- as it was).
+local muted = {}   -- the game's signs made unseen
+local function ShapeQuest(f, nameTo)
+	local box, text = f.Checkbox, f.Text
+	if not (box and text) then return end
+	for _, key in ipairs({ "TagText", "TagTexture", "StorylineTexture" }) do
+		local t = f[key]
+		if t then
+			t:SetAlpha(0)
+			muted[t] = true
+		end
+	end
 	local before = text:GetHeight()
 	local w = QUEST_W + Right() - RIGHT
 	f:SetWidth(w)
-	if nameTo then
-		local boxLeft = (f.leftPadding or 0) + w - 14
-		text:SetPoint("RIGHT", box, "LEFT", nameTo - boxLeft, 0)
-		local signs, wide = Signs(f)
-		local to = signsMid + wide / 2
-		story:ClearAllPoints()
-		for _, t in ipairs(signs) do
-			t:SetPoint("RIGHT", box, "LEFT", to - boxLeft, 0)
-			to = to - (t.GetStringWidth and t:GetStringWidth() or t:GetWidth()) - 2
-		end
-	else
-		tag:SetPoint("RIGHT", box, "LEFT", -4, 0)
-		word:SetPoint("RIGHT", story, "LEFT", -4, 0)
-	end
+	text:SetPoint("RIGHT", box, "LEFT", nameTo - ((f.leftPadding or 0) + w - 14), 0)
 	local after = text:GetHeight()
 	if math.abs(after - before) > 0.5 then f:SetHeight(f:GetHeight() + after - before) end
 end
 
--- The rows' numbers; returns the columns' edges, left to right: { name (where
--- the quests' names end, their signs start), first (the green numbers), x (the
--- yellow ones), sign (the plus) }. A column with nothing
--- in it takes no room.
+-- The rows' numbers and signs; returns the columns' edges, left to right:
+-- { name (where the quests' names end, their signs start), x (the XP), sign
+-- (the plus) }. By every quest, a folded section's too, and room for a
+-- "12.25k" always: the panel keeps its width.
 local function ReadXP()
-	local log, signsW, firstW, pendingW = ns.log or {}, 0, 0, 0
+	local log, xpW, slots = ns.log or {}, 0, 0
 	for i, r in ipairs(rows) do
 		local ready, pending = 0, 0
 		for _, q in ipairs(r.quests) do
-			local xp = ns.QuestRewardXP and tonumber((Try(ns.QuestRewardXP, q))) or 0
+			-- a quest's own row shows its XP always
+			local counts = r.quest or not ns.Watched or ns.Watched(q, log[q])
+			local xp = counts and ns.QuestRewardXP and tonumber((Try(ns.QuestRewardXP, q))) or 0
 			if log[q] and log[q].complete then ready = ready + xp else pending = pending + xp end
 		end
 		local l = Label(i)
-		l.ready:SetText(ready > 0 and Short(ready) or "")
-		l.pending:SetText(pending > 0 and Short(pending) or "")
-		pendingW = math.max(pendingW, l.pending:GetStringWidth() or 0)
-		firstW = math.max(firstW, l.ready:GetStringWidth() or 0)
-		if r.quest and r.quest.TagText and not r.folded then signsW = math.max(signsW, (select(2, Signs(r.quest)))) end
+		if i == 1 then
+			l.xp:SetText("12.25k")
+			xpW = l.xp:GetStringWidth() or 0
+		end
+		l.xp:SetText(Sums(ready, pending))
+		local elite, dungeon
+		if r.quest then
+			xpW = math.max(xpW, l.xp:GetStringWidth() or 0)
+			elite, dungeon = Marks(r.quests[1])
+		end
+		r.signs = {}
+		for key, kind in pairs({ elite = elite or false, dungeon = dungeon or false }) do
+			if ns.SetMark then ns.SetMark(l[key], kind or nil) end
+			if kind and ns.SetMark then table.insert(r.signs, key == "elite" and 1 or #r.signs + 1, l[key]) end
+		end
+		slots = math.max(slots, #r.signs)
 	end
 	local sign = Right() - SIGN_W + 1
-	local x = math.floor(sign - GAP - pendingW - GAP)
-	local first = firstW > 0 and math.floor(x - GAP - firstW - GAP) or x
-	return { sign = sign, x = x, first = first, name = signsW > 0 and math.floor(first - GAP - signsW - GAP) or first }
+	local x = math.floor(sign - GAP - xpW - GAP)
+	return { sign = sign, x = x, name = slots > 0 and x - (slots * (ICON + 2) - 2 + 2 * GAP) or x }
 end
 
 local function PlaceXP(col)
-	local contents, x = QuestScrollFrame.Contents, col.x
+	local contents = QuestScrollFrame.Contents
 	for i, r in ipairs(rows) do
 		local l = labels[i]
-		for _, t in ipairs({ l.ready, l.pending }) do t:ClearAllPoints() end
-		if r.y then   -- else in a folded section
-			l.ready:SetPoint("RIGHT", contents, "TOPLEFT", x - GAP, -r.y)
-			l.pending:SetPoint("RIGHT", contents, "TOPLEFT", col.sign - GAP, -r.y)
-			l.ready:Show()
-			l.pending:Show()
-			if r.head then NameRoom(r.head, math.max(GAP, Right() - SIGN_W - col.first + GAP)) end
+		l.xp:ClearAllPoints()
+		l.xp:SetShown(r.y ~= nil)   -- else in a folded section
+		if r.y then
+			l.xp:SetPoint("RIGHT", contents, "TOPLEFT", col.sign - GAP, -r.y)
+			local w = l.xp:GetStringWidth() or 0
+			if r.head then NameRoom(r.head, w > 0 and w + 2 * GAP or GAP) end
+		end
+		-- Side by side in the middle of their column.
+		local at = (col.name + col.x) / 2 - (#r.signs - 1) * (ICON + 2) / 2
+		for _, t in ipairs(r.signs) do
+			t:ClearAllPoints()
+			t:SetShown(r.y ~= nil)
+			if r.y then t:SetPoint("CENTER", contents, "TOPLEFT", at, -r.y) end
+			at = at + ICON + 2
+		end
+	end
+end
+
+-- Beside the log's "Quests: 28/40": the XP of every tracked quest, whatever
+-- its section, the tracker's and the XP bar's own sums (user, 2026-12-25).
+-- The game's box for the count grows to the left by as much, the search box
+-- gives the room.
+local searchW            -- the search box as the game has it
+local total
+local function PlaceTotal()
+	local count, text, search = _G.QuestLogCount, _G.QuestLogQuestCount, QuestScrollFrame.SearchBox
+	if not (searchW and count and text and ns.ReadyXP) then return end
+	if not total then
+		total = { width = count:GetWidth(), xp = count:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall") }
+	end
+	total.xp:SetText(Sums(ns.ReadyXP()))
+	local room = total.xp:GetStringWidth() or 0
+	total.xp:ClearAllPoints()
+	if room > 0 then
+		total.xp:SetPoint("RIGHT", text, "LEFT", -2 * GAP, 0)
+		room = math.ceil(room) + 2 * GAP
+	end
+	count:SetWidth(total.width + room)
+	search:SetWidth(searchW + extra - room)
+end
+
+-- ------------------------------------------------------------ the ticks
+-- Right of a header's plus, under the sections' circles: puts all its quests
+-- on the tracker or takes them off, folded or not (user, 2026-12-24). The
+-- box and the tick of the game's own quests (QuestMapFrame.xml,
+-- QuestLogTrackCheckboxTemplate), a bit smaller and faint: under the mouse
+-- only brighter. Gold tick: all are on it; grey: some, a click adds the rest.
+local TICK_SCALE = 0.85
+
+local function Watched(q)
+	local ok, v = pcall(C_QuestLog.GetQuestWatchType, q)
+	return ok and ns.Plain(v) ~= nil
+end
+
+local function PaintTick(t)
+	local n = 0
+	for _, q in ipairs(t.quests) do
+		if Watched(q) then n = n + 1 end
+	end
+	t.all = n == #t.quests
+	t.check:SetShown(n > 0)
+	t.check:SetDesaturated(not t.all)
+	t:SetAlpha(t:IsMouseOver() and t:IsMouseEnabled() and 1 or n > 0 and 0.75 or 0.5)
+end
+
+local function PaintTicks()
+	for _, t in ipairs(ticks) do
+		if t:IsShown() then PaintTick(t) end
+	end
+end
+
+-- Not in combat, as the tracker's order (Tracker.lua). The game may have a
+-- limit: what it did not take stays off, and the tick shows it.
+local function ClickTick(t)
+	if InCombatLockdown() then return end
+	local off = t.all
+	local manual = Enum and Enum.QuestWatchType and Enum.QuestWatchType.Manual
+	for _, q in ipairs(t.quests) do
+		if off then
+			pcall(C_QuestLog.RemoveQuestWatch, q)
+		elseif not Watched(q) then
+			if manual then pcall(C_QuestLog.AddQuestWatch, q, manual) else pcall(C_QuestLog.AddQuestWatch, q) end
+		end
+	end
+	if ns.ForgetTrackerOrder then ns.ForgetTrackerOrder() end   -- sorted anew a moment later
+	-- Once the tracker is sorted and drawn.
+	if not off and ns.TrackerRoom then C_Timer.After(0.6, ns.TrackerRoom) end
+	if PlaySound and SOUNDKIT then
+		PlaySound(off and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+	end
+	PaintTicks()
+end
+
+local function TickArt(t, layer, atlas, x, y)
+	local a = t:CreateTexture(nil, layer)
+	a:SetAtlas(atlas, true)
+	local w, h = a:GetSize()
+	a:SetSize(w * TICK_SCALE, h * TICK_SCALE)
+	a:SetPoint("CENTER", x * TICK_SCALE, y * TICK_SCALE)
+	return a
+end
+
+local function Tick(i)
+	local t = ticks[i]
+	if t then return t end
+	t = CreateFrame("Button", nil, clip)
+	t:SetSize(BADGE, 22)                   -- easier to hit than the box
+	TickArt(t, "BACKGROUND", "questlog-icon-ticksquare", 0, 0)
+	t.check = TickArt(t, "ARTWORK", "questlog-icon-checkmark-yellow", 1, 1)
+	t:SetScript("OnClick", ClickTick)
+	t:SetScript("OnEnter", function(self) self:SetAlpha(1) end)
+	t:SetScript("OnLeave", PaintTick)
+	ticks[i] = t
+	return t
+end
+
+local function PlaceTicks()
+	local n = 0
+	for _, r in ipairs(rows) do
+		if r.head and r.y and r.quests[1] then
+			n = n + 1
+			local t = Tick(n)
+			t.quests, t.y = r.quests, r.y
+			t:ClearAllPoints()
+			t:SetPoint("CENTER", QuestScrollFrame.Contents, "TOPLEFT", Right() + BADGE / 2 + 1, -r.y)
+			t:Show()
+			PaintTick(t)
 		end
 	end
 end
@@ -391,22 +537,14 @@ local function Stroke(x1, y1, x2, y2)
 end
 
 local LEFT = 9        -- the headers' left edge
--- The XP columns' lines on a section or a header, the same as on the quests.
-local function Columns(col, top, bottom)
-	if col.first ~= col.x then Stroke(col.first, top, col.first, bottom) end
-	Stroke(col.x, top, col.x, bottom)
-	Stroke(col.sign, top, col.sign, bottom)
-end
-
--- A header's (its box is the game's), and a box around each quest under it.
-local function Grid(col, head, quests, bottom)
-	Columns(col, head.top + 2, head.bottom - 2)
+-- A box around each quest of a header (the header's own is the game's).
+local function Grid(col, quests, bottom)
 	if not quests[1] then return end
 	local top, right = quests[1], Right()
 	for _, y in ipairs(quests) do Stroke(LEFT, y, right, y) end
 	Stroke(LEFT, bottom, right, bottom)
 	local last
-	for _, x in ipairs({ LEFT, col.name, col.first, col.x, col.sign, right }) do
+	for _, x in ipairs({ LEFT, col.name, col.x, col.sign, right }) do
 		if x ~= last then Stroke(x, top, x, bottom) end
 		last = x
 	end
@@ -415,10 +553,12 @@ end
 local function HideLines()
 	for _, l in pairs(lines) do l:Hide() end
 	for _, l in ipairs(labels) do
-		l.ready:Hide()
-		l.pending:Hide()
+		l.xp:Hide()
+		l.elite:Hide()
+		l.dungeon:Hide()
 	end
 	for _, t in ipairs(strokes) do t:Hide() end
+	for _, t in ipairs(ticks) do t:Hide() end
 	rows, used = {}, 0
 end
 
@@ -469,8 +609,10 @@ local function Arrange()
 				g = { n = 0, quests = {} }
 				groups[kind] = g
 			end
-			g.n = g.n + (h and #h.quests or 0)
-			for _, q in ipairs(h and h.quests or {}) do g.quests[#g.quests + 1] = q end
+			for _, q in ipairs(h and h.quests or {}) do
+				g.quests[#g.quests + 1] = q
+				if not ns.Watched or ns.Watched(q, ns.log and ns.log[q]) then g.n = g.n + 1 end
+			end
 			block = { f, quests = h and h.quests or {} }
 			g[#g + 1] = block
 		elseif block then
@@ -511,19 +653,19 @@ local function Arrange()
 			local l = Line(kind)
 			l.count:SetText(g.n)
 			Row(l, { quests = g.quests, line = l })
-			local fold = folds[kind] and not open
 			for _, b in ipairs(g) do
 				for i, f in ipairs(b) do
 					if i == 1 then
 						Row(f, { quests = b.quests, head = f })
 					else
-						Row(f, { quests = { f.questID }, quest = f, folded = fold })
+						Row(f, { quests = { f.questID }, quest = f })
 					end
 				end
 			end
 		end
 	end
 	local col = ReadXP()
+	need = math.max(0, math.ceil(NAME_END + Right() - col.name + BADGE - RIGHT))
 	for _, kind in ipairs(ORDER) do
 		local g = groups[kind]
 		if g then
@@ -538,11 +680,10 @@ local function Arrange()
 			l.sign:SetAtlas(fold and "common-button-list-plus" or "common-button-list-minus", true)
 			l:Show()
 			rowOf[l].y = y + LINE_H / 2
-			Columns(col, y + 3, y + LINE_H - 1)   -- down to its underline
 			y = y + LINE_H
 			local afterQuest = false
 			for _, b in ipairs(g) do
-				local head, tops = nil, {}
+				local tops = {}
 				for i, f in ipairs(b) do
 					if fold then
 						if i == 1 then f:Hide() else ShowQuest(f, objectives, false) end
@@ -557,9 +698,8 @@ local function Arrange()
 						if i == 1 then
 							f:SetWidth(HEAD_W + Right() - RIGHT)
 							rowOf[f].y = y + f:GetHeight() / 2
-							head = { top = y, bottom = y + f:GetHeight() }
 						else
-							ShapeQuest(f, col.name - GAP, (col.name + col.first) / 2)
+							ShapeQuest(f, col.name - GAP)
 							rowOf[f].y = y + 15   -- the middle of its box
 							tops[#tops + 1] = y + 2
 						end
@@ -567,12 +707,14 @@ local function Arrange()
 						afterQuest = i > 1
 					end
 				end
-				if head then Grid(col, head, tops, y - 1) end
+				if not fold then Grid(col, tops, y - 1) end
 			end
 		end
 	end
 	contents:SetHeight(math.max(1, y))
 	PlaceXP(col)
+	PlaceTotal()
+	PlaceTicks()
 	PlaceStrokes()
 	MouseInside()
 end
@@ -582,10 +724,15 @@ function Refresh()
 	if broken or not clip then return end
 	Widen()
 	local ok, err = pcall(Arrange)
+	-- Its columns need another width than the panel has: that, and once more.
+	local had = extra
+	if ok and need ~= extra then Widen() end
+	if extra ~= had then ok, err = pcall(Arrange) end
 	if not ok then
 		-- once: the game's own list from its next layout on
 		broken = true
 		HideLines()
+		for t in pairs(muted) do t:SetAlpha(1) end
 		if type(QuestAssistant_ReportError) == "function" then QuestAssistant_ReportError("quest log", err) end
 	end
 end
@@ -610,6 +757,19 @@ local function Hook()
 		pcall(PlaceStrokes)
 	end)
 	hooksecurefunc(s.Contents, "Layout", Refresh)
+	-- A quest put on the tracker or taken off: the ticks and the sums, once
+	-- for all that changed this moment.
+	local watch, soon = CreateFrame("Frame"), false
+	if pcall(watch.RegisterEvent, watch, "QUEST_WATCH_LIST_CHANGED") then
+		watch:SetScript("OnEvent", function()
+			if soon or not clip:IsVisible() then return end
+			soon = true
+			C_Timer.After(0, function()
+				soon = false
+				ns.UpdateLogXP()
+			end)
+		end)
+	end
 	local log = QuestMapFrame
 	own = { width = log:GetWidth() }
 	for i = 1, log:GetNumPoints() do own[i] = { log:GetPoint(i) } end
@@ -624,7 +784,9 @@ local function Hook()
 	-- The game sets the search box's width each time, right before this.
 	if QuestLogQuests_ShowQuestCount then
 		hooksecurefunc("QuestLogQuests_ShowQuestCount", function()
-			if extra > 0 then s.SearchBox:SetWidth(s.SearchBox:GetWidth() + extra) end
+			searchW = s.SearchBox:GetWidth()
+			if extra > 0 then s.SearchBox:SetWidth(searchW + extra) end
+			pcall(PlaceTotal)
 		end)
 	end
 end

@@ -614,52 +614,6 @@ local function KillState()
 	return DB.kill
 end
 
--- A colour square for text, as the bar draws that colour.
-local function Swatch(r, g, b)
-	return ("|TInterface\\Buttons\\WHITE8X8:10:10:0:0:8:8:0:8:0:8:%d:%d:%d|t"):format(math.floor(r * 255), math.floor(g * 255), math.floor(b * 255))
-end
-
--- What each part of our XP bar is, left to right, with this moment's
--- numbers (hover tooltip and the Experience window).
-local function BarLegend()
-	local xp, max = PlayerXP()
-	if not xp then return {} end
-	local kills = math.min(KillState().xp, xp)
-	local rested = GetXPExhaustion and Plain(GetXPExhaustion())
-	rested = type(rested) == "number" and rested or 0
-	local ready, pending = ReadyXP()
-	local list = {
-		{ key = "xp", c = { 0.58, 0.0, 0.55 }, text = "Purple: this level's XP, of " .. Num(max), value = Num(xp) },
-		{ key = "kills", c = { 0.95, 0.45, 0.1 }, text = "Orange: this level's XP from kills", value = Num(kills) },
-		{ key = "ready", c = { 0.3, 1, 0.3 }, text = "Green: ready quests, XP on hand-in", value = "+" .. Num(ready) },
-		{ key = "pending", c = { 1, 0.82, 0.1 }, text = "Yellow: tracked quests not done yet", value = "+" .. Num(pending) },
-		{ key = "rested", c = { 0.2, 0.6, 1 }, text = "Blue: rested, kill XP doubled up to here", value = Num(rested) },
-		{ key = "left", c = { 0.3, 0.25, 0.3 }, text = "Dark: XP still needed for the level", value = Num(max - xp) },
-	}
-	-- Which one lies under the cursor on the bar (none when not hovered).
-	local at
-	if killBar and killBar:IsMouseOver() and max > 0 then
-		local x = GetCursorPosition() / (killBar:GetEffectiveScale() or 1)
-		local left, width = killBar:GetLeft(), killBar:GetWidth()
-		if left and width and width > 2 then
-			local v = (x - left - 1) / (width - 2) * max
-			-- Rested starts where the green does: its dashes are along the top.
-			local _, cy = GetCursorPosition()
-			local _, mid = killBar:GetCenter()
-			local upper = mid and cy / (killBar:GetEffectiveScale() or 1) > mid
-			if v <= kills then at = "kills"
-			elseif v <= xp then at = "xp"
-			elseif upper and v <= xp + rested then at = "rested"
-			elseif v <= xp + ready then at = "ready"
-			elseif v <= xp + ready + pending then at = "pending"
-			elseif v <= xp + rested then at = "rested"
-			else at = "left" end
-		end
-	end
-	for _, e in ipairs(list) do e.hot = (e.key == at) end
-	return list, at
-end
-
 -- The game's XP bar: a visible status bar holding the player's XP now.
 local function FindXPBar()
 	for _, name in ipairs({ "MainMenuExpBar", "MainStatusTrackingBarContainer" }) do
@@ -715,12 +669,12 @@ local function StatLine(i)
 		f:SetWordWrap(false)
 		return f
 	end
-	-- Name | Mobs, its % | Quests, its % — each number in its own column so
+	-- Name | Mobs, its % | Quests, its % | Total — each number in its own column so
 	-- they line up (with "(37%)" in the same string they wandered: user).
 	l = { name = FS("LEFT"), mobs = FS("RIGHT"), mobsPct = FS("RIGHT"),
-		quests = FS("RIGHT"), questsPct = FS("RIGHT"),
+		quests = FS("RIGHT"), questsPct = FS("RIGHT"), total = FS("RIGHT"),
 		bg = c:CreateTexture(nil, "BACKGROUND"), lines = {} }
-	for k = 1, 5 do l.lines[k] = c:CreateTexture(nil, "BORDER") end
+	for k = 1, 6 do l.lines[k] = c:CreateTexture(nil, "BORDER") end
 	-- Section heads fold: a click on the head, "+"/"-" before its name.
 	l.fold = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	l.btn = CreateFrame("Button", nil, c)
@@ -732,7 +686,7 @@ local function StatLine(i)
 end
 
 local function HideStatLine(l)
-	for _, f in ipairs({ l.name, l.mobs, l.mobsPct, l.quests, l.questsPct, l.bg, l.fold, l.btn }) do f:Hide() end
+	for _, f in ipairs({ l.name, l.mobs, l.mobsPct, l.quests, l.questsPct, l.total, l.bg, l.fold, l.btn }) do f:Hide() end
 	for _, t in ipairs(l.lines) do t:Hide() end
 end
 
@@ -744,9 +698,9 @@ local function FillStats()
 	local rows = {}
 	local folded = type(DB.statFold) == "table" and DB.statFold or {}
 	local skip = false
-	local function Head(text, plain)
+	local function Head(text)
 		skip = folded[text] and true or false
-		rows[#rows + 1] = { head = true, name = text, plain = plain, folded = skip }
+		rows[#rows + 1] = { head = true, name = text, folded = skip }
 	end
 	local function Add(name, t, current)
 		if skip then return end
@@ -771,20 +725,14 @@ local function FillStats()
 	table.sort(levels, function(a, b) return a > b end)
 	for _, lvl in ipairs(levels) do Add("Level " .. lvl, s.levels[lvl], lvl == curLevel) end
 
-	-- What the XP bar's colours are, with this moment's numbers.
-	local legend = BarLegend()
-	if #legend > 0 then
-		Head("Bar colours", true)
-		for _, e in ipairs(skip and {} or legend) do
-			rows[#rows + 1] = { legend = true, name = Swatch(e.c[1], e.c[2], e.c[3]) .. " " .. e.text, value = e.value }
-		end
-	end
-
 	-- A table with borders: a gold band per section head, striped rows, grid
 	-- lines; every number right-aligned in its own column.
 	local c = statsWin.content
 	-- Wider and taller for the game's standard font (user, 2026-12-08).
-	local X_NAME, SEP1, MOBS, MOBSP, SEP2, QUESTS, QUESTSP, RIGHT = 6, 206, 270, 318, 324, 390, 436, 442
+	-- Total: what the zones are sorted by (user, 2026-12-25: the order looked
+	-- random without it).
+	local X_NAME, SEP1, MOBS, MOBSP, SEP2, QUESTS, QUESTSP = 6, 206, 270, 318, 324, 390, 436
+	local SEP3, TOTAL, RIGHT = 442, 512, 518
 	local LINE = { 0.6, 0.45, 0.15, 0.45 }
 	local y, stripe = 0, 0
 	for i, r in ipairs(rows) do
@@ -803,29 +751,24 @@ local function FillStats()
 			l.bg:SetColorTexture(1, 1, 1, stripe % 2 == 0 and 0.06 or 0)
 		end
 		l.bg:Show()
-		-- Grid: left edge, name | mobs (not in the colour rows, whose text
-		-- spans both), mobs | quests, right edge; a line under the row.
-		local xs = { 0, (not r.legend) and SEP1 or false, SEP2, RIGHT - 1 }
-		for k = 1, 4 do
+		-- Grid: left edge, name | mobs | quests | total, right edge; a line
+		-- under the row.
+		for k, x in ipairs({ 0, SEP1, SEP2, SEP3, RIGHT - 1 }) do
 			local t = l.lines[k]
-			if xs[k] then
-				t:ClearAllPoints()
-				t:SetPoint("TOPLEFT", c, "TOPLEFT", xs[k], -y)
-				t:SetSize(1, h)
-				t:SetColorTexture(unpack(LINE))
-				t:Show()
-			else
-				t:Hide()
-			end
+			t:ClearAllPoints()
+			t:SetPoint("TOPLEFT", c, "TOPLEFT", x, -y)
+			t:SetSize(1, h)
+			t:SetColorTexture(unpack(LINE))
+			t:Show()
 		end
-		local under = l.lines[5]
+		local under = l.lines[6]
 		under:ClearAllPoints()
 		under:SetPoint("TOPLEFT", c, "TOPLEFT", 0, -(y + h - 1))
 		under:SetSize(RIGHT, 1)
 		under:SetColorTexture(unpack(LINE))
 		under:Show()
 
-		for _, f in ipairs({ l.name, l.mobs, l.mobsPct, l.quests, l.questsPct }) do f:ClearAllPoints() f:SetText("") end
+		for _, f in ipairs({ l.name, l.mobs, l.mobsPct, l.quests, l.questsPct, l.total }) do f:ClearAllPoints() f:SetText("") end
 		l.fold:Hide()
 		l.btn:Hide()
 		l.name:SetPoint("LEFT", c, "TOPLEFT", X_NAME, cy)
@@ -833,7 +776,8 @@ local function FillStats()
 		l.mobsPct:SetPoint("RIGHT", c, "TOPLEFT", MOBSP, cy)
 		l.quests:SetPoint("RIGHT", c, "TOPLEFT", QUESTS, cy)
 		l.questsPct:SetPoint("RIGHT", c, "TOPLEFT", QUESTSP, cy)
-		l.name:SetWidth(r.legend and (SEP2 - X_NAME - 6) or (SEP1 - X_NAME - 4))
+		l.total:SetPoint("RIGHT", c, "TOPLEFT", TOTAL, cy)
+		l.name:SetWidth(SEP1 - X_NAME - 4)
 		if r.head then
 			l.fold:ClearAllPoints()
 			l.fold:SetPoint("LEFT", c, "TOPLEFT", X_NAME, cy)
@@ -854,16 +798,10 @@ local function FillStats()
 			l.name:SetFontObject("GameFontNormal")
 			l.name:SetText(r.name)
 			-- Column heads over the number and its % together.
-			l.mobsPct:SetText(r.plain and "" or "Mobs")
-			l.questsPct:SetText(r.plain and "" or "Quests")
-			if r.plain then l.quests:SetText("XP") end
-			for _, f in ipairs({ l.mobsPct, l.quests, l.questsPct }) do f:SetTextColor(0.9, 0.8, 0.5) end
-		elseif r.legend then
-			l.name:SetFontObject("GameFontHighlight")
-			l.name:SetTextColor(1, 1, 1)
-			l.name:SetText(r.name)
-			l.quests:SetText(r.value)
-			l.quests:SetTextColor(1, 1, 1)
+			l.mobsPct:SetText("Mobs")
+			l.questsPct:SetText("Quests")
+			l.total:SetText("Total")
+			for _, f in ipairs({ l.mobsPct, l.questsPct, l.total }) do f:SetTextColor(0.9, 0.8, 0.5) end
 		else
 			l.name:SetFontObject("GameFontHighlight")
 			l.name:SetText(r.name)
@@ -872,6 +810,8 @@ local function FillStats()
 			local all = r.mobs + r.quests
 			l.mobs:SetText(Num(r.mobs))
 			l.quests:SetText(Num(r.quests))
+			l.total:SetText(Num(all))
+			l.total:SetTextColor(1, 1, 1)
 			if all > 0 then
 				l.mobsPct:SetText(math.floor(r.mobs / all * 100 + 0.5) .. "%")
 				l.questsPct:SetText(math.floor(r.quests / all * 100 + 0.5) .. "%")
@@ -881,7 +821,7 @@ local function FillStats()
 			l.mobsPct:SetTextColor(0.6, 0.6, 0.6)
 			l.questsPct:SetTextColor(0.6, 0.6, 0.6)
 		end
-		for _, f in ipairs({ l.name, l.mobs, l.mobsPct, l.quests, l.questsPct }) do f:Show() end
+		for _, f in ipairs({ l.name, l.mobs, l.mobsPct, l.quests, l.questsPct, l.total }) do f:Show() end
 		y = y + h
 	end
 	for i = #rows + 1, #statLines do HideStatLine(statLines[i]) end
@@ -893,13 +833,13 @@ local function FillStats()
 	local bar = scroll.ScrollBar or _G["QuestKillXPStatsScrollScrollBar"]
 	if bar then bar:SetShown(not fits) end
 	if fits then scroll:SetVerticalScroll(0) end
-	statsWin:SetSize(fits and 462 or 490, 30 + math.max(14, math.min(y, MAX_LIST)) + 10)
+	statsWin:SetSize(fits and 538 or 566, 30 + math.max(14, math.min(y, MAX_LIST)) + 10)
 	scroll:SetPoint("BOTTOMRIGHT", fits and -10 or -30, 10)
 end
 
 local function MakeStatsWin()
 	statsWin = CreateFrame("Frame", "QuestKillXPStats", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-	statsWin:SetSize(490, 420)
+	statsWin:SetSize(566, 420)
 	statsWin:SetPoint("CENTER", 0, 40)
 	statsWin:SetFrameStrata("DIALOG")
 	statsWin:SetToplevel(true)
@@ -929,7 +869,7 @@ local function MakeStatsWin()
 	scroll:SetPoint("TOPLEFT", 10, -30)
 	scroll:SetPoint("BOTTOMRIGHT", -30, 10)
 	local content = CreateFrame("Frame", nil, scroll)
-	content:SetSize(384, 10)
+	content:SetSize(518, 10)
 	scroll:SetScrollChild(content)
 	statsWin.content, statsWin.scroll = content, scroll
 	statsWin:SetScript("OnShow", FillStats)
@@ -988,7 +928,28 @@ local function MakeTip()
 	tip.titleRight = TipCell("RIGHT")
 	tip.lines = {}
 	tip.hint = TipCell("LEFT", "GameFontDisable")
-	tip.hint:SetText("Click: all zones and levels, what the bar shows")
+	tip.hint:SetText("Click: all zones and levels")
+	-- The hint is a button: the Experience window instead of the table.
+	local more = CreateFrame("Button", nil, tip)
+	more:SetPoint("TOPLEFT", tip.hint, "TOPLEFT", -4, 4)
+	more:SetPoint("BOTTOMRIGHT", tip, "BOTTOMRIGHT", -5, 5)
+	more:SetScript("OnEnter", function() tip.hint:SetFontObject("GameFontHighlight") end)
+	more:SetScript("OnLeave", function() tip.hint:SetFontObject("GameFontDisable") end)
+	more:SetScript("OnClick", function()
+		tip:Hide()
+		if not (statsWin and statsWin:IsShown()) then ToggleStats() end
+	end)
+	tip.more = more
+	-- It stays until a click elsewhere, not till the mouse leaves the bar
+	-- (user, 2026-12-25). The bar's own clicks: its OnMouseUp. tour: the
+	-- intro shows it, clicks do not close it.
+	tip:EnableMouse(true)
+	tip:SetScript("OnShow", function(self) pcall(self.RegisterEvent, self, "GLOBAL_MOUSE_DOWN") end)
+	tip:SetScript("OnHide", function(self) pcall(self.UnregisterEvent, self, "GLOBAL_MOUSE_DOWN") end)
+	tip:SetScript("OnEvent", function(self)
+		if self.tour or self:IsMouseOver() or (killBar and killBar:IsMouseOver()) then return end
+		self:Hide()
+	end)
 	tip:Hide()
 end
 
@@ -1006,14 +967,11 @@ end
 --   title                      XP x / y (n%)
 --   [band]            Mobs   Quests    Total
 --   Level 37 / zone / All time (striped rows)
---   [band] Bar                            XP
---   one row per bar colour (the one under the cursor lit), its amount in
---   the Total column.
 local function StatsTooltip(owner)
 	if not tip then MakeTip() end
 	local s = Stats()
 	local xp, max, lvl = PlayerXP()
-	local ORANGE, GOLD, WHITE, GREY = { 1, 0.65, 0.3 }, { 1, 0.82, 0 }, { 1, 1, 1 }, { 0.65, 0.65, 0.65 }
+	local ORANGE, GOLD, WHITE = { 1, 0.65, 0.3 }, { 1, 0.82, 0 }, { 1, 1, 1 }
 	local HEAD = { 0.9, 0.8, 0.5 }
 
 	local rows = {}
@@ -1028,34 +986,21 @@ local function StatsTooltip(owner)
 	local z = ZoneName()
 	Add(z, s.zones[z])
 	Add("All time", s.total)
-	local legend = BarLegend()
-	if #legend > 0 then
-		rows[#rows + 1] = { kind = "head", label = "Bar", c = { "", "", "XP" }, gapBefore = true }
-		for _, e in ipairs(legend) do
-			rows[#rows + 1] = { kind = "legend", label = Swatch(e.c[1], e.c[2], e.c[3]) .. "  " .. e.text,
-				c = { "", "", e.value }, hot = e.hot }
-		end
-	end
 
 	tip.titleRight:SetText(xp and max > 0 and (Num(xp) .. " / " .. Num(max) .. "  |cff999999("
 		.. math.floor(xp / max * 100) .. "%)|r") or "")
 
-	-- Column widths: the label column from the table rows; the three number
-	-- columns from every row; the bar rows' labels span the first two.
-	local wl, w, wLeg = 0, { 0, 0, 0 }, 0
+	-- Column widths, from every row.
+	local wl, w = 0, { 0, 0, 0 }
 	for i, r in ipairs(rows) do
 		local l = TipLine(i)
 		l.label:SetText(r.label)
 		for j = 1, 3 do l.c[j]:SetText(r.c[j]) end
-		if r.kind == "legend" then
-			wLeg = math.max(wLeg, l.label:GetStringWidth())
-		else
-			wl = math.max(wl, l.label:GetStringWidth())
-		end
+		wl = math.max(wl, l.label:GetStringWidth())
 		for j = 1, 3 do w[j] = math.max(w[j], l.c[j]:GetStringWidth()) end
 	end
 	local PAD, GAP = 12, 18
-	local inner = math.max(wl + GAP + w[1] + GAP + w[2] + GAP + w[3], wLeg + GAP + w[3],
+	local inner = math.max(wl + GAP + w[1] + GAP + w[2] + GAP + w[3],
 		tip.title:GetStringWidth() + 24 + tip.titleRight:GetStringWidth(), tip.hint:GetStringWidth())
 	local x3 = PAD + inner
 	local x2 = x3 - w[3] - GAP
@@ -1071,7 +1016,6 @@ local function StatsTooltip(owner)
 	local y, stripe = -34, 0
 	for i, r in ipairs(rows) do
 		local l = TipLine(i)
-		if r.gapBefore then y = y - 8 end
 		local h = r.kind == "head" and 17 or 15
 		l.bg:ClearAllPoints()
 		l.bg:SetPoint("TOPLEFT", tip, "TOPLEFT", 5, y + 1)
@@ -1079,8 +1023,6 @@ local function StatsTooltip(owner)
 		if r.kind == "head" then
 			l.bg:SetColorTexture(0.45, 0.32, 0.08, 0.55)
 			stripe = 0
-		elseif r.hot then
-			l.bg:SetColorTexture(1, 0.82, 0, 0.18)
 		else
 			stripe = stripe + 1
 			l.bg:SetColorTexture(1, 1, 1, stripe % 2 == 0 and 0.05 or 0)
@@ -1096,10 +1038,6 @@ local function StatsTooltip(owner)
 		if r.kind == "head" then
 			l.label:SetTextColor(unpack(GOLD))
 			for j = 1, 3 do l.c[j]:SetTextColor(unpack(HEAD)) end
-		elseif r.kind == "legend" then
-			local col = r.hot and WHITE or GREY
-			l.label:SetTextColor(unpack(col))
-			l.c[3]:SetTextColor(unpack(r.hot and GOLD or GREY))
 		else
 			l.label:SetTextColor(unpack(WHITE))
 			for j = 1, 3 do l.c[j]:SetTextColor(unpack(r.colors[j])) end
@@ -1125,198 +1063,30 @@ local function HideStatsTooltip()
 	if tip then tip:Hide() end
 end
 
--- Our own XP bar, drawn over the game's one at twice its height (half of
--- the extra above it, half below, into the gaps to the action buttons):
--- blue = rested, purple = this level's XP, orange = the part of it from
--- kills; "Kills ..." on the left, "XP: x / y" in the middle.
--- ---- action bars raised for a taller XP bar (user 2026-11-28: the bar
--- taller, the buttons above it moved up so it does not cover them). Only
--- out of combat; the buttons' frames are put back when the bar is off.
--- Our bar's height: x the game bar's. 3 looked like two rows (user: "one row,
--- the rest dashed over it"): now one row, the parts drawn as dashes on it.
--- In a do-block: the file's main chunk may hold at most 200 locals (Lua's
--- limit; at 201 the whole file failed to load, 2026-11-28). Only
--- PlaceKillBar and RaiseTick are seen outside.
-local PlaceKillBar, RaiseTick
-do
-local BAR_TALL = 1.6
-local BAR_SHRINK = 0.7 -- the bar and its texts at 70% (user: "30% less tall")
-local raised, raisePending = {}, false
-
-local function Points(f)
-	local t = {}
-	for i = 1, (f:GetNumPoints() or 0) do t[i] = { f:GetPoint(i) } end
-	return t
-end
-
-local function SetPoints(f, pts, dy)
-	f:ClearAllPoints()
-	for _, p in ipairs(pts) do f:SetPoint(p[1], p[2], p[3], p[4] or 0, (p[5] or 0) + dy) end
-end
-
-local function SamePoints(a, b)
-	if #a ~= #b then return false end
-	for i = 1, #a do
-		local p, q = a[i], b[i]
-		if p[1] ~= q[1] or p[2] ~= q[2] or p[3] ~= q[3]
-			or math.abs((p[4] or 0) - (q[4] or 0)) > 0.05 or math.abs((p[5] or 0) - (q[5] or 0)) > 0.05 then
-			return false
-		end
-	end
-	return true
-end
-
-local function Contains(frame, child)
-	local p = child
-	for _ = 1, 15 do
-		if not p then return false end
-		if p == frame then return true end
-		p = p.GetParent and p:GetParent()
-	end
-	return false
-end
-
--- Put back what we moved (unless the game has placed it anew meanwhile).
-local function LowerBars()
-	for f, r in pairs(raised) do
-		if SamePoints(Points(f), r.set) then pcall(SetPoints, f, r.points, 0) end
-		raised[f] = nil
-	end
-end
-
--- Free space from the game XP bar to the nearest action button above and
--- below (screen pixels), and the buttons above it.
-local BUTTONS = { "ActionButton", "MultiBarBottomLeftButton", "MultiBarBottomRightButton",
-	"MultiBarLeftButton", "MultiBarRightButton", "MultiBar5Button", "MultiBar6Button",
-	"MultiBar7Button", "PetActionButton", "StanceButton" }
-local function Gaps(bar)
-	local s = bar:GetEffectiveScale() or 1
-	local top, bottom, left, right = bar:GetTop(), bar:GetBottom(), bar:GetLeft(), bar:GetRight()
-	if not (top and bottom and left and right) then return end
-	top, bottom, left, right = top * s, bottom * s, left * s, right * s
-	local gapUp, gapDown, above = nil, nil, {}
-	for _, prefix in ipairs(BUTTONS) do
-		for i = 1, 12 do
-			local b = _G[prefix .. i]
-			if b and b.IsVisible and b:IsVisible() and b:GetTop() and b:GetLeft() then
-				local bs = b:GetEffectiveScale() or 1
-				local bt, bb = b:GetTop() * bs, b:GetBottom() * bs
-				local bl, br = b:GetLeft() * bs, b:GetRight() * bs
-				if br > left and bl < right then
-					if bb >= top - 2 then
-						gapUp = math.min(gapUp or math.huge, bb - top)
-						above[#above + 1] = b
-					elseif bt <= bottom + 2 then
-						gapDown = math.min(gapDown or math.huge, bottom - bt)
-					end
-				end
-			end
-		end
-	end
-	return gapUp, gapDown, above, top
-end
-
--- Moves the buttons above the XP bar up by dy screen pixels: for each, the
--- largest frame holding it that lies wholly above the XP bar and does not
--- hold the XP bar; a frame anchored to another moved one follows it.
-local function RaiseBars(bar, above, xpTop, dy)
-	local movers, order = {}, {}
-	for _, b in ipairs(above) do
-		local m = b
-		for _ = 1, 10 do
-			local p = m:GetParent()
-			if not p or p == UIParent or Contains(p, bar) then break end
-			local pb = p:GetBottom()
-			if not pb or pb * (p:GetEffectiveScale() or 1) < xpTop - 2 then break end
-			m = p
-		end
-		if not movers[m] then movers[m] = true order[#order + 1] = m end
-	end
-	for _, m in ipairs(order) do
-		local pts = Points(m)
-		local follows = false
-		for _, p in ipairs(pts) do
-			for o in pairs(movers) do
-				if o ~= m and p[2] and Contains(o, p[2]) then follows = true end
-			end
-		end
-		if #pts > 0 and not follows then
-			if pcall(SetPoints, m, pts, dy / (m:GetEffectiveScale() or 1)) then
-				raised[m] = { points = pts, set = Points(m) }
-			end
-		end
-	end
-end
-
-function PlaceKillBar()
+-- On the game's own XP bar, which stays as it is: its colour, height, marks
+-- and text (user, 2026-12-25: ours, drawn over it when hovered, was another
+-- purple, taller and without the marks). Ours over it, always seen: dashed
+-- lines and their numbers only.
+local function PlaceKillBar()
 	if not killBar then return end
 	xpBar = xpBar or FindXPBar()
+	if not xpBar then return end
+	killBar:SetParent(xpBar)
 	killBar:ClearAllPoints()
-	if xpBar then
-		local h = xpBar:GetHeight() or 12
-		killBar:SetParent(xpBar)
-		-- Wanted: BAR_TALL x the game bar's height. Below it grows into the
-		-- free gap to the lower buttons (half the extra at most); the rest goes
-		-- up, and the buttons above are raised to make room. Never over a
-		-- button: each side is capped by the gap measured afterwards.
-		local s = xpBar:GetEffectiveScale() or 1
-		local inCombat = InCombatLockdown and InCombatLockdown()
-		if not inCombat then LowerBars() end
-		local gapUp, gapDown, above, xpTop = Gaps(xpBar)
-		local down = h * (BAR_TALL - 1) / 2
-		if gapDown then down = math.min(down, math.max(0, gapDown - 1) / s) end
-		local up = h * BAR_TALL - h - down
-		-- Raising the action bars is OFF (2026-11-28): moving the game's bars
-		-- from addon code tainted them ("Interface action failed because of an
-		-- AddOn") and the right part of the upper bar vanished. The bar now only
-		-- grows into the free gaps; LowerBars above still puts back anything
-		-- moved earlier in this session.
-		if gapUp then up = math.min(up, math.max(0, gapUp - 1) / s) end
-		-- The whole bar and its texts 30% lower (user, 2026-11-29): the same
-		-- middle, half the cut off the top and half off the bottom.
-		local total = h + up + down
-		local cut = total * (1 - BAR_SHRINK)
-		up, down = up - cut / 2, down - cut / 2
-		killBar:SetPoint("TOPLEFT", xpBar, "TOPLEFT", 0, up)
-		killBar:SetPoint("BOTTOMRIGHT", xpBar, "BOTTOMRIGHT", 0, -down)
-		killBar:SetFrameLevel(xpBar:GetFrameLevel() + 20)
-		-- Text: twice the small font, but no taller than the bar allowed
-		-- before, then 30% smaller with it.
-		for _, fs in ipairs(killBar.texts or {}) do
-			local font = fs:GetFont()
-			if font and fs.baseSize then
-				-- The small ones (kills, "+N") keep their old size: shrunk too,
-				-- they were unreadable (user, 2026-11-29).
-				local size = math.min(fs.baseSize * 2, math.floor(total * 0.7))
-					* (fs.sizeFactor and fs.sizeFactor or BAR_SHRINK)
-				fs:SetFont(font, math.max(6, math.floor(size + 0.5)), "OUTLINE")
-			end
-		end
-	else
-		killBar:SetParent(UIParent)
-		killBar:SetSize(600, 16)
-		killBar:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 100)
+	killBar:SetAllPoints(xpBar)
+	killBar:SetFrameLevel(xpBar:GetFrameLevel() + 20)
+	killBar.holder:SetFrameLevel(killBar:GetFrameLevel() + 2)
+	-- The numbers as tall as the bar has room for.
+	local size = math.max(8, math.min(11, math.floor((xpBar:GetHeight() or 12) * 0.72 + 0.5)))
+	for _, fs in ipairs(killBar.texts) do
+		local font = fs:GetFont()
+		if font then fs:SetFont(font, size, "OUTLINE") end
 	end
-	killBar.holder:SetFrameLevel(killBar:GetFrameLevel() + 10)
 end
-
--- Out of combat: true when the buttons should be raised again (left
--- unmoved by a fight, or put back by the game).
-function RaiseTick()
-	if InCombatLockdown and InCombatLockdown() then return false end
-	local redo = raisePending
-	for f, r in pairs(raised) do
-		if not SamePoints(Points(f), r.set) then redo = true end
-	end
-	raisePending = false
-	return redo
-end
-end -- do (action bars raised)
 
 -- A level-up sign over the bar's right end when the XP and the ready
 -- tracked quests (the green, ReadyXP) make the level (user, 2026-12-08:
--- "an icon like level up's"). Its own frame, not the bar's child: the bar
--- is unseen until hovered, the sign is seen all the time.
+-- "an icon like level up's"). Its own frame, not the bar's child.
 -- TEST true: shown always, to try its look; off now (user, 2026-12-08,
 -- the look settled). Fields of ns: the main chunk is at Lua's
 -- 200-locals limit.
@@ -1383,7 +1153,7 @@ end
 local function UpdateKillBar()
 	if not killBar then return end
 	local xp, max = PlayerXP()
-	if not xp or max <= 0 then
+	if not xp or max <= 0 or not xpBar then
 		killBar:Hide()
 		if killBar.levelUp then killBar.levelUp:Hide() end
 		return
@@ -1392,31 +1162,18 @@ local function UpdateKillBar()
 	local rested = GetXPExhaustion and Plain(GetXPExhaustion())
 	rested = type(rested) == "number" and rested or 0
 	local ready, pending = ReadyXP()
-	for _, b in ipairs({ killBar.rest, killBar.pending, killBar.ready, killBar.xp, killBar.bar }) do
-		b:SetMinMaxValues(0, max)
-	end
-	-- Purple XP solid at full height. Orange kills (a part of the purple),
-	-- green ready, yellow tracked quests and blue rested: see-through dashes
-	-- over it, full height (user: one row, not two).
-	for _, b in ipairs({ killBar.bar, killBar.ready, killBar.pending, killBar.rest }) do b:Hide() end
-	local dl = killBar.dashLayer
-	dl:SetFrameLevel(killBar.xp:GetFrameLevel() + 2)
-	if killBar.holder:GetFrameLevel() <= dl:GetFrameLevel() then
-		killBar.holder:SetFrameLevel(dl:GetFrameLevel() + 2)
-	end
+	-- Dashed lines, nothing under them: a wash of their colour would change the
+	-- bar's own (user, 2026-12-25). Orange kills, green ready, yellow tracked
+	-- quests along the bottom edge.
 	do
-		-- Each part: a faint wash of its colour over the full height, and a
-		-- thin dashed line of it along the bottom edge (full-height stripes
-		-- at 0.55 looked solid and rough: user, 2026-11-28).
-		local DASH, GAP, LINE, WASH = 4, 3, 2, 0.18
+		local DASH, GAP, LINE = 4, 3, 2
 		local w = (killBar:GetWidth() or 0) - 2
-		local hgt = math.max(1, (killBar:GetHeight() or 0) - 2)
 		local n = 0
 		local function Tex()
 			n = n + 1
 			local t = killBar.dashTex[n]
 			if not t then
-				t = dl:CreateTexture(nil, "ARTWORK")
+				t = killBar:CreateTexture(nil, "ARTWORK")
 				killBar.dashTex[n] = t
 			end
 			t:ClearAllPoints()
@@ -1427,10 +1184,6 @@ local function UpdateKillBar()
 			from, to = math.max(0, math.min(from, max)), math.max(0, math.min(to, max))
 			if to <= from or w <= 0 then return end
 			local x, x2 = w * from / max, w * to / max
-			local wash = Tex()
-			wash:SetColorTexture(r, g, b, WASH)
-			wash:SetPoint("TOPLEFT", killBar, "TOPLEFT", 1 + x, -1)
-			wash:SetSize(math.max(1, x2 - x), hgt)
 			while x < x2 and n < 500 do
 				local t = Tex()
 				t:SetColorTexture(r, g, b, 0.9)
@@ -1451,19 +1204,13 @@ local function UpdateKillBar()
 		Dashes(xp, xp + rested, 0.2, 0.6, 1, true)
 		for i = n + 1, #killBar.dashTex do killBar.dashTex[i]:Hide() end
 	end
-	killBar.rest:SetValue(math.min(max, xp + rested))
-	-- After the XP: green = ready quests handed in, then yellow = the
-	-- tracked quests not done yet.
-	killBar.ready:SetValue(math.min(max, xp + ready))
-	killBar.pending:SetValue(math.min(max, xp + ready + pending))
-	killBar.xp:SetValue(xp)
-	killBar.bar:SetValue(kills)
 	-- Just the number, in orange (user: no word, no percent; the tooltip says what it is).
 	killBar.text:SetText(Num(kills))
+	-- The game's text in the bar's middle: ours is unseen, for its width.
 	killBar.xpText:SetText(("XP: %s / %s"):format(Num(xp), Num(max)))
 	-- Each "+N" in the middle of its own stretch: green over the green,
 	-- yellow over the yellow (that one may run past the level's end; then
-	-- it sits at the bar's right end). Never over the "XP: x / y" text.
+	-- it sits at the bar's right end). Never over the game's text.
 	local inner = (killBar:GetWidth() or 0) - 2
 	local half = (killBar.xpText:GetStringWidth() or 0) / 2 + 6
 	local xpL, xpR = (inner + 2) / 2 - half, (inner + 2) / 2 + half
@@ -1491,120 +1238,49 @@ local function UpdateKillBar()
 	Put(killBar.pendingText, pending, xp + ready, xp + ready + pending)
 	-- No "+": not XP to come by itself, kills up to here give double.
 	Put(killBar.restedText, rested, xp, xp + rested, "")
-	killBar.kills, killBar.max = kills, max
 	killBar:Show()
 	ns.ShowLevelUpSign(xp, max, ready)
+	-- The table left open: its numbers too.
+	if tip and tip:IsShown() then StatsTooltip(killBar) end
 end
 ns.UpdateKillBar = UpdateKillBar   -- Tracker.lua: its sums changed
 
 local function MakeKillBar()
-	killBar = CreateFrame("Frame", "QuestKillXPBar", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-	if killBar.SetBackdrop then
-		killBar:SetBackdrop({
-			bgFile = "Interface\\Buttons\\WHITE8X8",
-			edgeFile = "Interface\\Buttons\\WHITE8X8",
-			edgeSize = 1,
-		})
-		killBar:SetBackdropColor(0.05, 0.03, 0.06, 1)
-		killBar:SetBackdropBorderColor(0, 0, 0, 1)
-	end
-	local function Fill(r, g, b, a)
-		local s = CreateFrame("StatusBar", nil, killBar)
-		s:SetPoint("TOPLEFT", 1, -1)
-		s:SetPoint("BOTTOMRIGHT", -1, 1)
-		s:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
-		s:SetStatusBarColor(r, g, b, a)
-		return s
-	end
-	killBar.rest = Fill(0.0, 0.39, 0.88, 0.6)
-	-- At 0.4 the yellow looked olive on the dark backing (user: "nothing
-	-- yellow there"); both are nearly solid now.
-	killBar.pending = Fill(1, 0.82, 0.1, 0.85) -- yellow: tracked, not done
-	killBar.ready = Fill(0.3, 1, 0.3, 0.7)     -- green: ready to hand in
-	killBar.xp = Fill(0.58, 0.0, 0.55, 1)
-	killBar.bar = Fill(0.95, 0.45, 0.1, 1)
-	killBar.pending:SetFrameLevel(killBar.rest:GetFrameLevel() + 1)
-	killBar.ready:SetFrameLevel(killBar.pending:GetFrameLevel() + 1)
-	killBar.xp:SetFrameLevel(killBar.ready:GetFrameLevel() + 1)
-	killBar.bar:SetFrameLevel(killBar.xp:GetFrameLevel() + 1)
-	-- The dashes (kills, ready, tracked quests): over the purple, under the texts.
-	killBar.dashLayer = CreateFrame("Frame", nil, killBar)
-	killBar.dashLayer:SetAllPoints(killBar)
+	killBar = CreateFrame("Frame", "QuestKillXPBar", UIParent)
 	killBar.dashTex = {}
-	-- The texts: a frame above the fills.
+	-- The texts: a frame above the dashes.
 	local holder = CreateFrame("Frame", nil, killBar)
 	holder:SetAllPoints(killBar)
 	local text = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	-- 1 up: at 2x height the bar's bottom went under the lower button row's
-	-- frame and the text looked low; at 1.3x most of that is gone.
 	-- 15 in (user's number): the bar's left end lies under the action
 	-- bar's corner art.
 	text:SetPoint("LEFT", holder, "LEFT", 15, 1)
 	text:SetTextColor(1, 0.75, 0.45)
 	local xpText = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	xpText:SetPoint("CENTER", holder, "CENTER", 0, 1)
+	xpText:Hide()
 	text:SetJustifyV("MIDDLE")
-	xpText:SetJustifyV("MIDDLE")
 	local readyText = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	readyText:SetTextColor(0.4, 1, 0.4)
 	local pendingText = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	pendingText:SetTextColor(1, 0.82, 0)
 	local restedText = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	restedText:SetTextColor(0.45, 0.75, 1)
-	-- Twice the small font's size, as the bar went twice as tall (user);
-	-- PlaceKillBar caps it to the bar's real height.
 	killBar.texts = { text, xpText, readyText, pendingText, restedText }
-	for _, fs in ipairs(killBar.texts) do
-		local font, size = fs:GetFont()
-		fs.baseSize = size or 10
-		if font then fs:SetFont(font, fs.baseSize * 2, "OUTLINE") end
-	end
-	-- Kills, the two "+N" and rested: 30% smaller than "XP: x / y" (user's test, 2026-11-28).
-	text.sizeFactor, readyText.sizeFactor, pendingText.sizeFactor, restedText.sizeFactor = 0.7, 0.7, 0.7, 0.7
 	killBar.holder, killBar.text, killBar.xpText = holder, text, xpText
 	killBar.readyText, killBar.pendingText, killBar.restedText = readyText, pendingText, restedText
 	killBar:SetScript("OnSizeChanged", function() UpdateKillBar() end)
 	killBar:EnableMouse(true)
-	-- Seen only under the mouse (user, 2026-11-29): else the game's own XP
-	-- bar shows through (alpha 0 still takes the mouse); on hover ours with
-	-- the table.
-	killBar:SetAlpha(0)
 	-- The table: only on a right-click (user, 2026-11-29), not on hover.
-	-- The colour under the cursor is lit in the tooltip: follow the cursor,
-	-- only while the mouse is on the bar and only when it moved (user,
-	-- 2026-12-13: not every frame for nothing).
-	local function Follow(self, elapsed)
-		if not (tip and tip:IsShown()) then return end
-		self.tipAt = (self.tipAt or 0) + elapsed
-		if self.tipAt <= 0.15 then return end
-		self.tipAt = 0
-		local x, y = GetCursorPosition()
-		if x == self.tipX and y == self.tipY then return end
-		self.tipX, self.tipY = x, y
-		StatsTooltip(self)
-	end
-	killBar:SetScript("OnEnter", function(self)
-		self:SetAlpha(1)
-		self.tipX, self.tipY = nil, nil
-		self:SetScript("OnUpdate", Follow)
-	end)
-	killBar:SetScript("OnLeave", function(self)
-		self:SetAlpha(0)
-		self:SetScript("OnUpdate", nil)
-		HideStatsTooltip()
-	end)
 	killBar:SetScript("OnMouseUp", function(_, button)
-		if button == "LeftButton" then ToggleStats()
+		if button == "LeftButton" then HideStatsTooltip() ToggleStats()
 		elseif button == "RightButton" then
-			if tip and tip:IsShown() then HideStatsTooltip() else killBar.tipAt = 0 StatsTooltip(killBar) end
+			if tip and tip:IsShown() then HideStatsTooltip() else StatsTooltip(killBar) end
 		end
 	end)
 	killBar:Hide()
 	PlaceKillBar()
 	UpdateKillBar()
-	-- No ticker to raise the buttons again: raising them is off (PlaceKillBar,
-	-- 2026-11-28), so nothing is ever raised (user, 2026-12-13: a check every
-	-- second for nothing).
 end
 
 local function AddKillXP(amount)
@@ -2141,6 +1817,9 @@ ev:SetScript("OnEvent", function(self, event, ...)
 		QuestAssistantDB = type(QuestAssistantDB) == "table" and QuestAssistantDB or {}
 		DB = QuestAssistantDB
 		ns.db = DB
+		-- The XP on the tracker is always there from the start (user, 2026-12-25);
+		-- false: "Only under the mouse" was ticked in the options, and stays.
+		if DB.trackerAlways == nil then DB.trackerAlways = true end
 		DB.quests = type(DB.quests) == "table" and DB.quests or {}
 		-- v2: vendors and other friendly item sources were taken for quest
 		-- mobs; forget the learned mobs (the XP counted stays) and relearn.
@@ -2247,16 +1926,16 @@ ns.Plain, ns.Num, ns.Try, ns.QModule = Plain, Num, Try, QModule
 -- no "Not yet", no "Done", no chain steps in the zone's list).
 function ns.QuestieReady() return _G.Questie and _G.Questie.started and true or false end
 ns.StartHandDrag, ns.StopHandDrag = StartHandDrag, StopHandDrag
-ns.log, ns.QuestRewardXP = log, QuestRewardXP
--- For the intro: the XP bar's tooltip shown (true) or hidden, as on hover.
+ns.log, ns.QuestRewardXP, ns.ReadyXP = log, QuestRewardXP, ReadyXP
+-- For the intro: the XP bar's tooltip shown (true) or hidden, as on a
+-- right-click.
 ns.ShowBarTip = function(on)
-	-- The bar is seen only under the mouse: shown for the tour's step too.
-	if killBar then killBar:SetAlpha((on or killBar:IsMouseOver()) and 1 or 0) end
 	if on then
 		if killBar and killBar:IsVisible() then StatsTooltip(killBar) end
 	else
 		HideStatsTooltip()
 	end
+	if tip then tip.tour = on or nil end
 end
 
 -- ------------------------------------------------------------ Questie's tracker off

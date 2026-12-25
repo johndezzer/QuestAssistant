@@ -416,6 +416,8 @@ local function SetMark(tex, kind)
 	tex:Show()
 end
 
+ns.SetMark = SetMark   -- LogSections.lua: the quest log's signs
+
 -- One sign alone stands where the second one would, next to the name, not
 -- a slot off to the side (user, 2026-12-12).
 local function PlaceMarks(eliteTex, dungeonTex, elite, dungeon)
