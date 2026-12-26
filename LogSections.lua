@@ -69,49 +69,28 @@ local function Names()
 end
 
 -- ------------------------------------------------------------ the headers' levels
--- Zones by uiMap: their usual levels, those Forever added from Zone Info:
--- Forever by Vaniron, as Professions Assistant has them. No cities.
-local ZONES = {
-	[1416] = "30-40", [1417] = "30-40", [1418] = "35-45", [1419] = "45-55", [1428] = "50-58", -- Alterac Mountains, Arathi Highlands, Badlands, Blasted Lands, Burning Steppes
-	[1430] = "55-60", [1426] = "1-10", [1431] = "18-30", [1423] = "53-60", [1429] = "1-10",   -- Deadwind Pass, Dun Morogh, Duskwood, Eastern Plaguelands, Elwynn Forest
-	[1424] = "20-30", [1432] = "10-20", [1433] = "15-25", [1427] = "43-50", [1421] = "10-20", -- Hillsbrad Foothills, Loch Modan, Redridge Mountains, Searing Gorge, Silverpine Forest
-	[1434] = "30-45", [1435] = "35-45", [1425] = "40-50", [1420] = "1-10", [1436] = "10-20",  -- Stranglethorn Vale, Swamp of Sorrows, The Hinterlands, Tirisfal Glades, Westfall
-	[1422] = "51-58", [1437] = "20-30",                                                       -- Western Plaguelands, Wetlands
-	[1440] = "18-30", [1447] = "45-55", [1439] = "10-20", [1443] = "30-40", [1411] = "1-10",  -- Ashenvale, Azshara, Darkshore, Desolace, Durotar
-	[1445] = "35-45", [1448] = "48-55", [1444] = "40-50", [1450] = "1-60", [1412] = "1-10",   -- Dustwallow Marsh, Felwood, Feralas, Moonglade, Mulgore
-	[1451] = "55-60", [1442] = "15-27", [1446] = "40-50", [1438] = "1-10", [1413] = "10-25",  -- Silithus, Stonetalon Mountains, Tanaris, Teldrassil, The Barrens
-	[1441] = "25-35", [1449] = "48-55", [1452] = "55-60",                                     -- Thousand Needles, Un'Goro Crater, Winterspring
-	[2482] = "60", [2521] = "1-12", [2548] = "35-45", [2652] = "35-45",                       -- Hyjal, Zephras Isle, Riverglades, Shen'dralas
-}
--- Dungeons by area, as Dungeon Journal by Exehn has them, one with several
--- wings from its lowest to its highest; the raids are for 60.
-local DUNGEONS = {
-	[2437] = "13-18", [16919] = "13-20", [16611] = "15-22", [718] = "15-24", [1581] = "17-26", -- Ragefire Chasm, Hall of Thanes, Ruins of Lordaeron, Wailing Caverns, The Deadmines
-	[209] = "20-30", [717] = "24-32", [719] = "24-32", [16732] = "26-33",                      -- Shadowfang Keep, The Stockade, Blackfathom Deeps, Excavation Site: Wetlands
-	[279] = "28-35", [16544] = "28-35", [16560] = "28-35",                                     -- Dalaran, City of Dalaran inside and outside
-	[721] = "29-38", [491] = "29-38", [796] = "30-46", [16550] = "35-42", [722] = "37-46",     -- Gnomeregan, Razorfen Kraul, Scarlet Monastery, The Drowned City, Razorfen Downs
-	[16842] = "40-47", [1337] = "41-51", [1176] = "44-54", [2100] = "46-55", [16620] = "48-55", -- Krol'dok Stronghold, Uldaman, Zul'Farrak, Maraudon, Alcaz Prison
-	[1417] = "50-60", [1477] = "50-60", [1584] = "52-60", [2557] = "54-60", [1583] = "55-60",  -- Sunken Temple (both), Blackrock Depths, Dire Maul, Blackrock Spire
-	[16554] = "55-60", [2017] = "58-60", [2057] = "58-60", [16667] = "58-60",                  -- Blackmaw Hold, Stratholme, Scholomance, Shaper's Terrace
-	[1977] = "60", [2159] = "60", [2677] = "60", [2717] = "60", [3428] = "60", [3429] = "60", [3456] = "60",
-	[616] = "60", -- Mount Hyjal, should its map be named otherwise
-}
+-- A header's lowest and highest quest in the log, "32-42" or "36", not the
+-- zone's or dungeon's own levels (user, 2026-12-26); nil: no quest tells one.
+local function Levels(h)
+	return h.low and (h.low == h.high and tostring(h.low) or h.low .. "-" .. h.high) or nil
+end
 
--- A header's name -> its levels; nil: none known (a city, a class).
-local levels
-local function Levels(title)
-	if not levels then
-		levels = { Dalaran = "28-35", ["Sunken Temple"] = "50-60", ["The Temple of Atal'Hakkar"] = "50-60" }
-		for area, range in pairs(DUNGEONS) do
-			local name = C_Map.GetAreaInfo and Try(C_Map.GetAreaInfo, area)
-			if type(name) == "string" then levels[name] = range end
-		end
-		for map, range in pairs(ZONES) do
-			local info = Try(C_Map.GetMapInfo, map)
-			if type(info) == "table" and type(info.name) == "string" then levels[info.name] = range end
-		end
+-- "20-30" -> "(20-30)" in the colour of how hard that is at your level, by
+-- the rule of Zone Info: Forever's label on the map (user, 2026-12-26): inside
+-- the range yellow, under it by its lowest level, over it by nearly its highest.
+local function ColorLevels(range)
+	local low, high = range:match("^(%d+)%-?(%d*)$")
+	low = tonumber(low)
+	high = tonumber(high) or low
+	local my = UnitLevel("player")
+	local c = QuestDifficultyColors and QuestDifficultyColors.difficult
+	if low and my < low then
+		c = GetRelativeDifficultyColor and GetRelativeDifficultyColor(my, low) or c
+	elseif low and my > high then
+		c = GetRelativeDifficultyColor and GetRelativeDifficultyColor(my, high - 2) or c
 	end
-	return title and levels[title]
+	if not c then return "(" .. range .. ")" end
+	return ("|cff%02x%02x%02x(%s)|r"):format(c.r * 255 + 0.5, c.g * 255 + 0.5, c.b * 255 + 0.5, range)
 end
 
 -- A quest's section, for a header the names don't tell: Questie's, else the
@@ -150,7 +129,8 @@ local function HeaderKind(h)
 	return "zone"
 end
 
--- The log's headers by their place in it: { title, quests, kind }. Quests
+-- The log's headers by their place in it: { title, quests, kind, low, high
+-- (their levels) }. Quests
 -- under a folded header are in the log too.
 local function ReadHeaders()
 	local heads, cur = {}, nil
@@ -161,7 +141,14 @@ local function ReadHeaders()
 			heads[i] = cur
 		elseif info and cur and not (info.isTask or info.isHidden or info.isBounty) then
 			local q = ns.Plain(info.questID)
-			if q then cur.quests[#cur.quests + 1] = q end
+			if q then
+				cur.quests[#cur.quests + 1] = q
+				local level = tonumber(ns.Plain(info.level)) or 0
+				if level > 0 then
+					cur.low = math.min(cur.low or level, level)
+					cur.high = math.max(cur.high or level, level)
+				end
+			end
 		end
 	end
 	for _, h in pairs(heads) do h.kind = HeaderKind(h) end
@@ -408,7 +395,7 @@ local function ReadXP()
 			if kind and ns.SetMark then table.insert(r.signs, key == "elite" and 1 or #r.signs + 1, l[key]) end
 		end
 		slots = math.max(slots, #r.signs)
-		l.level:SetText(r.level or "")
+		l.level:SetText(r.level and ColorLevels(r.level) or "")
 		if r.level then
 			local text = r.head.ButtonText
 			local name = text and text.GetUnboundedStringWidth and text:GetUnboundedStringWidth() or 0
@@ -661,6 +648,15 @@ local function ShowQuest(f, objectives, shown)
 	if mark then mark:SetShown(shown) end
 end
 
+-- A section's headers by their levels, the lowest first (user, 2026-12-26):
+-- by the lower number, then the higher; those without levels last,
+-- equal ones in the log's own order.
+local function ByLevel(a, b)
+	if a.low ~= b.low then return a.low < b.low end
+	if a.high ~= b.high then return a.high < b.high end
+	return a.place < b.place
+end
+
 local folded = {}   -- the rows a folded section hid
 local function Arrange()
 	local s = QuestScrollFrame
@@ -683,7 +679,11 @@ local function Arrange()
 				g.quests[#g.quests + 1] = q
 				if not ns.Watched or ns.Watched(q, ns.log and ns.log[q]) then g.n = g.n + 1 end
 			end
-			block = { f, quests = h and h.quests or {}, level = h and kind ~= "class" and kind ~= "prof" and Levels(h.title) or nil }
+			block = { f, quests = h and h.quests or {}, level = h and Levels(h) }
+			local low, high = (block.level or ""):match("^(%d+)%-?(%d*)$")
+			block.low = tonumber(low) or math.huge
+			block.high = tonumber(high) or block.low
+			block.place = #g + 1
 			g[#g + 1] = block
 		elseif block then
 			block[#block + 1] = f
@@ -691,6 +691,7 @@ local function Arrange()
 			y = y + (f.topPadding or 0) + f:GetHeight() + (f.bottomPadding or 0)
 		end
 	end
+	for _, g in pairs(groups) do table.sort(g, ByLevel) end
 	HideLines()
 	s.Background:SetWidth(math.max(s.Background:GetWidth(), s:GetWidth()))
 	if not block then return end
