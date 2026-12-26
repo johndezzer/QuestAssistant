@@ -3,6 +3,7 @@
 ## 0.6.0
 
 - The quest log's headers stand in sections: zones, dungeons, your class, professions, each with its number of tracked quests and, as each header, their XP: ready to turn in (green) / in progress (yellow); each quest shows its own in the same column, next to a narrow one with the elite dragon and the dungeon eye in place of "(Elite)" and "(Dungeon)", with thin lines around quests and columns. A section's number of tracked quests stands in a circle right of its plus. The panel is as much wider as these columns need. Click a section to fold it; the choice is kept.
+- The quest log: each zone's and dungeon's levels stand in a column of their own between its name and its XP.
 - The quest log's sums count the tracked quests only, as the tracker does; the XP of all of them, from every section, stands by "Quests: 28/40" at the top.
 - The quest log: a small tick right of each zone's and dungeon's plus puts all its quests on the tracker or takes them off, without unfolding it. Grey: only some are on it, a click adds the rest. Not in combat.
 - The tracker is as long as its quests need, down to the bottom of the screen: a height set earlier with the grip in its corner is forgotten once. Dragging the grip still sets one, until a tick on a zone brings more quests than fit it.

@@ -117,4 +117,7 @@ Drejjmit, Dyaxler, Cheeq, TechnoHunter, Yttrium and everyone else in the
 Questie team (GPL-3): the quest data all of this is built on. The minimap
 button uses LibDBIcon-1.0 when Questie brings it. Thank you!
 
+**Dungeon Journal** by Exehn: the dungeons' levels in the quest log.
+**[Zone Info: Forever](https://www.curseforge.com/wow/addons/zone-info-forever)** by Vaniron: those of the zones Forever added. Thank you!
+
 **Wowhead**: the quest pages link to its WoW Forever section. Thank you!
