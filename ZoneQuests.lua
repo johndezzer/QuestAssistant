@@ -392,8 +392,10 @@ local function CollectQuestZones()
 			local level = Try(Q, q, "questLevel")
 			if type(level) ~= "number" or level <= 0 then level = Try(Q, q, "requiredLevel") end
 			if type(level) ~= "number" or level <= 0 then level = my end
-			-- Within OUR level range (the cogwheel), in zones and dungeons alike.
-			local mine = level >= my - below and level <= my + above and ForMe(q, qdb)
+			-- Within OUR level range (the cogwheel), in zones and dungeons alike;
+			-- one in the log at any level (user, 2026-12-27: Hillsbrad was gone
+			-- with its last quests above the range).
+			local mine = ((level >= my - below and level <= my + above) or OnQuest(q)) and ForMe(q, qdb)
 			local doable, soon = mine == true, mine == "soon"
 			if (doable or soon) and CAPITALS[area] then area = QuestDestination(q, qdb, zdb) end
 			-- Battlegrounds are not dungeons (Questie counts them as such): out.

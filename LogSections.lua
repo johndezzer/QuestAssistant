@@ -273,19 +273,17 @@ local function Widen()
 end
 
 -- ------------------------------------------------------------ the XP column
--- On each section and header: the XP of its quests ready to turn in (green)
--- and of those in progress (yellow), as the tracker and the XP bar count them:
--- the tracked ones only (user, 2026-12-24, 2026-12-25). One column (user,
--- 2026-12-25): a quest's own XP in its colour; on a section or a header
--- "green / yellow", to the left over the empty room there, so no lines
--- between columns on those. Before it a narrow column with the quest's signs,
+-- The XP of the quests ready to turn in, green; of those in progress nothing
+-- (user, 2026-12-27). On each section and header the sum of its tracked ones,
+-- as the tracker counts them (user, 2026-12-25), on a quest its own. Before it a narrow column with the headers' levels and
+-- the quest's signs,
 -- the zone lists' own (elite dragon, dungeon eye), in place of the game's
--- "(Elite)", "(Dungeon)". Thin lines around the quests and between the columns.
+-- "(Elite)", "(Dungeon)". Each section a table of these columns in thin
+-- lines, its headers in it too (user, 2026-12-27).
 local RIGHT = 298                        -- the headers' right edge, in the list as the game has it
 local HEAD_W, QUEST_W = 289, 290         -- a header's and a quest row's width
 local SIGN_W = 26                        -- the plus's button with its margin
 local GAP = 4
-local NAME_FROM = 16                     -- a header's name starts here
 local NAME_END = 244                     -- the names' column ends here: the game's objectives, 205 wide, whole
 local ICON = 16                          -- a quest's sign
 local rows, labels = {}, {}              -- rows: { quests, line (a section's), head or quest (the game's row), level (a head's), y (its middle) }
@@ -294,13 +292,6 @@ local rows, labels = {}, {}              -- rows: { quests, line (a section's), 
 local function Short(n)
 	if n < 1000 then return tostring(math.floor(n + 0.5)) end
 	return (("%.2f"):format(n / 1000):gsub("0+$", ""):gsub("%.$", "")) .. "k"
-end
-
--- "1.95k / 10.9k": ready green, in progress yellow; one of them alone, or "".
-local function Sums(ready, pending)
-	local a = ready > 0 and "|cff66ff66" .. Short(ready) .. "|r" or ""
-	local b = pending > 0 and "|cffffd100" .. Short(pending) .. "|r" or ""
-	return a .. (a ~= "" and b ~= "" and "|cff999999 / |r" or "") .. b
 end
 
 local function Label(i)
@@ -364,31 +355,29 @@ end
 
 -- The rows' numbers and signs; returns the columns' edges, left to right:
 -- { name (where the quests' names end, their signs start), x (the XP), sign
--- (the plus), level (the middle of the headers' levels) }. By every quest, a
+-- (the plus), level (the middle of the headers' levels) }. By every row, a
 -- folded section's too, and room for a "12.25k" always: the panel keeps its
 -- width.
 local function ReadXP()
 	local log, xpW, slots = ns.log or {}, 0, 0
-	local sums, names, levelW = 0, 0, 0   -- of the headers: the widest XP, name's end, levels
+	local levelW = 0   -- the headers' widest levels
 	for i, r in ipairs(rows) do
-		local ready, pending = 0, 0
+		local ready = 0
 		for _, q in ipairs(r.quests) do
-			-- a quest's own row shows its XP always
-			local counts = r.quest or not ns.Watched or ns.Watched(q, log[q])
-			local xp = counts and ns.QuestRewardXP and tonumber((Try(ns.QuestRewardXP, q))) or 0
-			if log[q] and log[q].complete then ready = ready + xp else pending = pending + xp end
+			-- a quest's own row: tracked or not
+			if log[q] and log[q].complete and (r.quest or not ns.Watched or ns.Watched(q, log[q])) then
+				ready = ready + (ns.QuestRewardXP and tonumber((Try(ns.QuestRewardXP, q))) or 0)
+			end
 		end
 		local l = Label(i)
 		if i == 1 then
 			l.xp:SetText("12.25k")
 			xpW = l.xp:GetStringWidth() or 0
 		end
-		l.xp:SetText(Sums(ready, pending))
+		l.xp:SetText(ready > 0 and "|cff66ff66" .. Short(ready) .. "|r" or "")
+		xpW = math.max(xpW, l.xp:GetStringWidth() or 0)
 		local elite, dungeon
-		if r.quest then
-			xpW = math.max(xpW, l.xp:GetStringWidth() or 0)
-			elite, dungeon = Marks(r.quests[1])
-		end
+		if r.quest then elite, dungeon = Marks(r.quests[1]) end
 		r.signs = {}
 		for key, kind in pairs({ elite = elite or false, dungeon = dungeon or false }) do
 			if ns.SetMark then ns.SetMark(l[key], kind or nil) end
@@ -396,21 +385,14 @@ local function ReadXP()
 		end
 		slots = math.max(slots, #r.signs)
 		l.level:SetText(r.level and ColorLevels(r.level) or "")
-		if r.level then
-			local text = r.head.ButtonText
-			local name = text and text.GetUnboundedStringWidth and text:GetUnboundedStringWidth() or 0
-			names = math.max(names, NAME_FROM + name)
-			levelW = math.max(levelW, l.level:GetStringWidth() or 0)
-		end
-		if r.head then sums = math.max(sums, l.xp:GetStringWidth() or 0) end
+		if r.level then levelW = math.max(levelW, l.level:GetStringWidth() or 0) end
 	end
 	local sign = Right() - SIGN_W + 1
 	local x = math.floor(sign - GAP - xpW - GAP)
-	-- The levels, one column without lines (user, 2026-12-26): left of the XP
-	-- with some room, nearer to it when a long name needs that.
-	local last = sign - GAP - sums - 2 * GAP - levelW / 2
-	local level = math.min(last, math.max(sign - GAP - 1.5 * xpW - 2 * GAP - levelW / 2, names + 2 * GAP + levelW / 2))
-	return { sign = sign, x = x, level = math.floor(level), name = slots > 0 and x - (slots * (ICON + 2) - 2 + 2 * GAP) or x }
+	-- The levels stand over the quests' signs (user, 2026-12-26), whose column
+	-- is as wide as they need.
+	local signs = math.ceil(math.max(slots > 0 and slots * (ICON + 2) - 2 + 2 * GAP or 0, levelW + 2 * GAP))
+	return { sign = sign, x = x, level = x - signs / 2, name = x - signs }
 end
 
 local function PlaceXP(col)
@@ -422,14 +404,9 @@ local function PlaceXP(col)
 		l.level:ClearAllPoints()
 		l.level:SetShown(r.y ~= nil and r.level ~= nil)
 		if r.y then
-			l.xp:SetPoint("RIGHT", contents, "TOPLEFT", col.sign - GAP, -r.y)
-			local w = l.xp:GetStringWidth() or 0
-			if r.level then
-				l.level:SetPoint("CENTER", contents, "TOPLEFT", col.level, -r.y)
-				NameRoom(r.head, col.sign - col.level + (l.level:GetStringWidth() or 0) / 2 + GAP)
-			elseif r.head then
-				NameRoom(r.head, w > 0 and w + 2 * GAP or GAP)
-			end
+			l.xp:SetPoint("CENTER", contents, "TOPLEFT", (col.x + col.sign) / 2, -r.y)
+			if r.level then l.level:SetPoint("CENTER", contents, "TOPLEFT", col.level, -r.y) end
+			if r.head then NameRoom(r.head, col.sign - col.name + GAP) end
 		end
 		-- Side by side in the middle of their column.
 		local at = (col.name + col.x) / 2 - (#r.signs - 1) * (ICON + 2) / 2
@@ -442,27 +419,10 @@ local function PlaceXP(col)
 	end
 end
 
--- Beside the log's "Quests: 28/40": the XP of every tracked quest, whatever
--- its section, the tracker's and the XP bar's own sums (user, 2026-12-25).
--- The game's box for the count grows to the left by as much, the search box
--- gives the room.
-local searchW            -- the search box as the game has it
-local total
-local function PlaceTotal()
-	local count, text, search = _G.QuestLogCount, _G.QuestLogQuestCount, QuestScrollFrame.SearchBox
-	if not (searchW and count and text and ns.ReadyXP) then return end
-	if not total then
-		total = { width = count:GetWidth(), xp = count:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall") }
-	end
-	total.xp:SetText(Sums(ns.ReadyXP()))
-	local room = total.xp:GetStringWidth() or 0
-	total.xp:ClearAllPoints()
-	if room > 0 then
-		total.xp:SetPoint("RIGHT", text, "LEFT", -2 * GAP, 0)
-		room = math.ceil(room) + 2 * GAP
-	end
-	count:SetWidth(total.width + room)
-	search:SetWidth(searchW + extra - room)
+-- The search box over it as much wider as the panel.
+local searchW            -- as the game has it
+local function PlaceSearch()
+	if searchW then QuestScrollFrame.SearchBox:SetWidth(searchW + extra) end
 end
 
 -- ------------------------------------------------------------ the ticks
@@ -593,13 +553,19 @@ local function Stroke(x1, y1, x2, y2)
 end
 
 local LEFT = 9        -- the headers' left edge
--- A box around each quest of a header (the header's own is the game's).
-local function Grid(col, quests, bottom)
+-- Over each quest of a header, and under the last.
+local function QuestLines(quests, bottom)
 	if not quests[1] then return end
-	local top, right = quests[1], Right()
-	for _, y in ipairs(quests) do Stroke(LEFT, y, right, y) end
-	Stroke(LEFT, bottom, right, bottom)
-	local last
+	for _, y in ipairs(quests) do Stroke(LEFT, y, Right(), y) end
+	Stroke(LEFT, bottom, Right(), bottom)
+end
+
+-- A section's frame and its columns, over the headers and quests alike;
+-- closed: the last quest's line is its bottom already.
+local function Columns(col, top, bottom, closed)
+	local right, last = Right(), nil
+	Stroke(LEFT, top, right, top)
+	if not closed then Stroke(LEFT, bottom, right, bottom) end
 	for _, x in ipairs({ LEFT, col.name, col.x, col.sign, right }) do
 		if x ~= last then Stroke(x, top, x, bottom) end
 		last = x
@@ -752,7 +718,7 @@ local function Arrange()
 			l:Show()
 			rowOf[l].y = y + LINE_H / 2
 			y = y + LINE_H
-			local afterQuest = false
+			local afterQuest, top = false, y + 3
 			for _, b in ipairs(g) do
 				local tops = {}
 				for i, f in ipairs(b) do
@@ -778,13 +744,14 @@ local function Arrange()
 						afterQuest = i > 1
 					end
 				end
-				if not fold then Grid(col, tops, y - 1) end
+				if not fold then QuestLines(tops, y - 1) end
 			end
+			if not fold then Columns(col, top, afterQuest and y - 1 or y + 2, afterQuest) end
 		end
 	end
-	contents:SetHeight(math.max(1, y))
+	contents:SetHeight(math.max(1, y + 3))   -- the last frame's bottom line too
 	PlaceXP(col)
-	PlaceTotal()
+	PlaceSearch()
 	PlaceTicks()
 	PlaceStrokes()
 	MouseInside()
@@ -856,8 +823,7 @@ local function Hook()
 	if QuestLogQuests_ShowQuestCount then
 		hooksecurefunc("QuestLogQuests_ShowQuestCount", function()
 			searchW = s.SearchBox:GetWidth()
-			if extra > 0 then s.SearchBox:SetWidth(searchW + extra) end
-			pcall(PlaceTotal)
+			PlaceSearch()
 		end)
 	end
 end

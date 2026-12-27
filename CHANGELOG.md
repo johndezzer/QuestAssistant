@@ -2,9 +2,9 @@
 
 ## 0.6.0
 
-- The quest log's headers stand in sections: zones, dungeons, your class, professions, each with its number of tracked quests and, as each header, their XP: ready to turn in (green) / in progress (yellow); each quest shows its own in the same column, next to a narrow one with the elite dragon and the dungeon eye in place of "(Elite)" and "(Dungeon)", with thin lines around quests and columns. A section's number of tracked quests stands in a circle right of its plus. The panel is as much wider as these columns need. Click a section to fold it; the choice is kept.
-- The quest log: the levels of your quests in each zone, dungeon, class and profession, lowest to highest, stand in a column of their own between its name and its XP, in brackets and coloured by how hard they are at your level, as on the map; each section is sorted by them, the lowest first.
-- The quest log's sums count the tracked quests only, as the tracker does; the XP of all of them, from every section, stands by "Quests: 28/40" at the top.
+- The quest log's headers stand in sections: zones, dungeons, your class, professions, each with its number of tracked quests and, as each header, the XP of those ready to turn in, green; each quest ready to turn in shows its own in the same column, next to a narrow one with the elite dragon and the dungeon eye in place of "(Elite)" and "(Dungeon)", with thin lines around quests and columns, through the zones' own rows too. A section's number of tracked quests stands in a circle right of its plus. The panel is as much wider as these columns need. Click a section to fold it; the choice is kept.
+- The quest log: the levels of your quests in each zone, dungeon, class and profession, lowest to highest, stand between its name and its XP, over the quests' dragon and eye, in brackets and coloured by how hard they are at your level, as on the map; each section is sorted by them, the lowest first.
+- The quest log's sums count the tracked quests only, as the tracker does.
 - The quest log: a small tick right of each zone's and dungeon's plus puts all its quests on the tracker or takes them off, without unfolding it. Grey: only some are on it, a click adds the rest. Not in combat.
 - The tracker is as long as its quests need, down to the bottom of the screen: a height set earlier with the grip in its corner is forgotten once. Dragging the grip still sets one, until a tick on a zone brings more quests than fit it.
 - The tracker's "In progress" row no longer lies over the quests during a fight: the ready quests move down for it in combat too.
@@ -17,6 +17,7 @@
 - XP bar: rested XP is a blue dashed line along the top edge, with its number; the green of ready quests used to hide it.
 - The Experience window has a Total column, mobs and quests together: the zones are sorted by it.
 - The Experience window and the XP bar's tooltip no longer list the bar's colours.
+- The zone and dungeon list, and the map's: a quest in your log counts at any level, so its zone stays listed outside your level range too.
 - The damage table is now its own addon, Damage Assistant. It copies your damage so far on the first login; "Reset position" went with it.
 - The kill XP bar, the mob tooltips, the quest order and the tracker's resize grip are always on, no longer in the options.
 - Options: a tick by the addon's name turns all of it off and on again, with a reload of the interface; for this character only.

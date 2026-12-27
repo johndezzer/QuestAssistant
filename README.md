@@ -49,7 +49,8 @@ the zone you've already done. Click a column head to sort by it.
   list, step by step, with the ones you've done in green and the dungeon it
   leads to on top.
 - **Level range.** The cogwheel sets how far below and above your level the
-  window looks. Questie's own level settings are left alone.
+  window looks; quests in your log show at any level. Questie's own level
+  settings are left alone.
 - **On the world map.** Rest the mouse on a zone of the world map: its
   quest list appears beside the map, with a bar of how much of the zone
   you've done.

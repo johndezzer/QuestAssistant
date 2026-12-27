@@ -1926,7 +1926,7 @@ ns.Plain, ns.Num, ns.Try, ns.QModule = Plain, Num, Try, QModule
 -- no "Not yet", no "Done", no chain steps in the zone's list).
 function ns.QuestieReady() return _G.Questie and _G.Questie.started and true or false end
 ns.StartHandDrag, ns.StopHandDrag = StartHandDrag, StopHandDrag
-ns.log, ns.QuestRewardXP, ns.ReadyXP = log, QuestRewardXP, ReadyXP
+ns.log, ns.QuestRewardXP = log, QuestRewardXP
 -- For the intro: the XP bar's tooltip shown (true) or hidden, as on a
 -- right-click.
 ns.ShowBarTip = function(on)
