@@ -451,30 +451,31 @@ local function UpdatePanel()
 end
 
 local function MakePanel()
-	panel = CreateFrame("Frame", "QuestKillXPPanel", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	panel = CreateFrame("Frame", "QuestKillXPPanel", UIParent)
 	panel:SetFrameStrata("LOW")
 	panel:SetClampedToScreen(true)
-	-- The auction house lists' look (Look.lua; user, 2026-12-08).
-	ns.AHLook(panel)
+	ns.Box(panel)   -- Look.lua
 	-- Header: a band of its own above the quests.
 	local head = panel:CreateTexture(nil, "BORDER")
 	head:SetPoint("TOPLEFT", 4, -4)
 	head:SetPoint("TOPRIGHT", -4, -4)
 	head:SetHeight(18)
-	head:SetColorTexture(0.45, 0.32, 0.08, 0.85)
+	head:SetColorTexture(unpack(ns.HEAD_BG))
 	local headLine = panel:CreateTexture(nil, "ARTWORK")
 	headLine:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, 0)
 	headLine:SetPoint("TOPRIGHT", head, "BOTTOMRIGHT", 0, 0)
 	headLine:SetHeight(1)
-	headLine:SetColorTexture(1, 0.82, 0, 0.6)
+	headLine:SetColorTexture(unpack(ns.HEAD_LINE))
 	local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	ns.Look.Big(title)
 	title:SetPoint("LEFT", head, "LEFT", 6, 0)
+	title:SetTextColor(unpack(ns.Look.GOLD))
 	title:SetText("Kill XP")
 
 	-- Total under the list.
 	panel.line = panel:CreateTexture(nil, "ARTWORK")
 	panel.line:SetHeight(1)
-	panel.line:SetColorTexture(1, 0.82, 0, 0.4)
+	panel.line:SetColorTexture(unpack(ns.LINE))
 	panel.totalLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	panel.totalLabel:SetText("Total")
 	panel.total = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -677,10 +678,9 @@ local function StatLine(i)
 	for k = 1, 6 do l.lines[k] = c:CreateTexture(nil, "BORDER") end
 	-- Section heads fold: a click on the head, "+"/"-" before its name.
 	l.fold = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	ns.Look.Big(l.fold)
 	l.btn = CreateFrame("Button", nil, c)
-	local hl = l.btn:CreateTexture(nil, "HIGHLIGHT")
-	hl:SetAllPoints()
-	hl:SetColorTexture(1, 1, 1, 0.08)
+	ns.Hover(l.btn)
 	statLines[i] = l
 	return l
 end
@@ -690,7 +690,30 @@ local function HideStatLine(l)
 	for _, t in ipairs(l.lines) do t:Hide() end
 end
 
-local function FillStats()
+-- A part's own scroll bar and its rows' wheel: only that part's rows move.
+-- A value is a row.
+local STAT_ROWS = 10   -- a part shows this many, so the parts under it are in sight (user, 2026-12-28)
+local FillStats
+local function StatBar(key)
+	local b = statsWin.bars[key]
+	if b then return b end
+	b = CreateFrame("Slider", "QuestAssistantStats" .. key .. "Bar", statsWin.content, "UIPanelScrollBarTemplate")
+	b.scrollStep = 1   -- the template's arrows
+	b:SetScript("OnValueChanged", function(_, v)
+		v = math.floor(v + 0.5)
+		if statsWin.filling or v == statsWin.at[key] then return end
+		statsWin.at[key] = v
+		FillStats()
+	end)
+	b:SetValueStep(1)
+	b.area = CreateFrame("Frame", nil, statsWin.content)
+	b.area:EnableMouseWheel(true)
+	b.area:SetScript("OnMouseWheel", function(_, d) b:SetValue(b:GetValue() - d) end)
+	statsWin.bars[key] = b
+	return b
+end
+
+function FillStats()
 	if not statsWin then return end
 	local s = Stats()
 	local _, _, curLevel = PlayerXP()
@@ -708,22 +731,49 @@ local function FillStats()
 		rows[#rows + 1] = { name = name, mobs = t.mobs or 0, quests = t.quests or 0, current = current }
 	end
 
+	-- Ten rows of a list, from where it is scrolled to.
+	local lists, wide = {}, false
+	local function List(key, all)
+		local max = math.max(0, #all - STAT_ROWS)
+		local at = math.min(statsWin.at[key] or 0, max)
+		statsWin.at[key] = at
+		wide = wide or max > 0   -- folded or not: the window keeps its width
+		for i = at + 1, math.min(#all, at + STAT_ROWS) do
+			Add(all[i].name, all[i].t, all[i].current)
+			if not skip then rows[#rows].n = i end
+		end
+		if max > 0 and not skip then
+			lists[#lists + 1] = { key = key, at = at, max = max, first = #rows - STAT_ROWS + 1, last = #rows }
+		end
+	end
+
 	Head("All time")
 	Add("Everywhere", s.total)
 
 	Head("Zones")
 	local zones = {}
-	for name, t in pairs(s.zones) do zones[#zones + 1] = { name = name, t = t } end
+	for name, t in pairs(s.zones) do
+		zones[#zones + 1] = { name = name, t = t, current = name == curZone, all = (t.mobs or 0) + (t.quests or 0) }
+	end
+	if not s.zones[curZone] and curZone ~= "Unknown" then
+		zones[#zones + 1] = { name = curZone, t = {}, current = true, all = 0 }
+	end
+	-- The zone you are in on top, then the most XP first (user, 2026-12-28).
 	table.sort(zones, function(a, b)
-		return ((a.t.mobs or 0) + (a.t.quests or 0)) > ((b.t.mobs or 0) + (b.t.quests or 0))
+		if a.current ~= b.current then return a.current end
+		if a.all ~= b.all then return a.all > b.all end
+		return a.name < b.name
 	end)
-	for _, z in ipairs(zones) do Add(z.name, z.t, z.name == curZone) end
+	List("Zones", zones)
 
 	Head("Levels")
 	local levels = {}
 	for lvl in pairs(s.levels) do levels[#levels + 1] = lvl end
 	table.sort(levels, function(a, b) return a > b end)
-	for _, lvl in ipairs(levels) do Add("Level " .. lvl, s.levels[lvl], lvl == curLevel) end
+	for i, lvl in ipairs(levels) do
+		levels[i] = { name = "Level " .. lvl, t = s.levels[lvl], current = lvl == curLevel }
+	end
+	List("Levels", levels)
 
 	-- A table with borders: a gold band per section head, striped rows, grid
 	-- lines; every number right-aligned in its own column.
@@ -733,22 +783,21 @@ local function FillStats()
 	-- random without it).
 	local X_NAME, SEP1, MOBS, MOBSP, SEP2, QUESTS, QUESTSP = 6, 206, 270, 318, 324, 390, 436
 	local SEP3, TOTAL, RIGHT = 442, 512, 518
-	local LINE = { 0.6, 0.45, 0.15, 0.45 }
-	local y, stripe = 0, 0
+	local LINE = ns.LINE
+	local y, tops = 0, {}
 	for i, r in ipairs(rows) do
 		local l = StatLine(i)
 		if r.head and i > 1 then y = y + 8 end
 		local h = r.head and 20 or 18
 		local cy = -(y + h / 2)
+		tops[i] = y
 		l.bg:ClearAllPoints()
 		l.bg:SetPoint("TOPLEFT", c, "TOPLEFT", 0, -y)
 		l.bg:SetSize(RIGHT, h)
 		if r.head then
-			l.bg:SetColorTexture(0.45, 0.32, 0.08, 0.6)
-			stripe = 0
+			l.bg:SetColorTexture(unpack(ns.HEAD_BG))
 		else
-			stripe = stripe + 1
-			l.bg:SetColorTexture(1, 1, 1, stripe % 2 == 0 and 0.06 or 0)
+			l.bg:SetColorTexture(ns.STRIPE[1], ns.STRIPE[2], ns.STRIPE[3], (r.n or 1) % 2 == 0 and ns.STRIPE[4] or 0)
 		end
 		l.bg:Show()
 		-- Grid: left edge, name | mobs | quests | total, right edge; a line
@@ -765,7 +814,7 @@ local function FillStats()
 		under:ClearAllPoints()
 		under:SetPoint("TOPLEFT", c, "TOPLEFT", 0, -(y + h - 1))
 		under:SetSize(RIGHT, 1)
-		under:SetColorTexture(unpack(LINE))
+		under:SetColorTexture(unpack(r.head and ns.HEAD_LINE or LINE))
 		under:Show()
 
 		for _, f in ipairs({ l.name, l.mobs, l.mobsPct, l.quests, l.questsPct, l.total }) do f:ClearAllPoints() f:SetText("") end
@@ -778,6 +827,11 @@ local function FillStats()
 		l.questsPct:SetPoint("RIGHT", c, "TOPLEFT", QUESTSP, cy)
 		l.total:SetPoint("RIGHT", c, "TOPLEFT", TOTAL, cy)
 		l.name:SetWidth(SEP1 - X_NAME - 4)
+		for _, f in ipairs({ l.name, l.mobsPct, l.questsPct, l.total }) do   -- a part's head larger than its rows
+			local side = f:GetJustifyH()
+			f:SetFontObject(r.head and ns.Look.HEAD or "GameFontHighlight")
+			f:SetJustifyH(side)
+		end
 		if r.head then
 			l.fold:ClearAllPoints()
 			l.fold:SetPoint("LEFT", c, "TOPLEFT", X_NAME, cy)
@@ -795,7 +849,7 @@ local function FillStats()
 				FillStats()
 			end)
 			l.btn:Show()
-			l.name:SetFontObject("GameFontNormal")
+			l.name:SetTextColor(unpack(ns.Look.GOLD))
 			l.name:SetText(r.name)
 			-- Column heads over the number and its % together.
 			l.mobsPct:SetText("Mobs")
@@ -803,7 +857,6 @@ local function FillStats()
 			l.total:SetText("Total")
 			for _, f in ipairs({ l.mobsPct, l.questsPct, l.total }) do f:SetTextColor(0.9, 0.8, 0.5) end
 		else
-			l.name:SetFontObject("GameFontHighlight")
 			l.name:SetText(r.name)
 			if r.current then l.name:SetTextColor(0.4, 1, 0.4) else l.name:SetTextColor(1, 1, 1) end
 			-- Each with its share of the row's whole (mobs + quests).
@@ -825,20 +878,30 @@ local function FillStats()
 		y = y + h
 	end
 	for i = #rows + 1, #statLines do HideStatLine(statLines[i]) end
-	statsWin.content:SetHeight(math.max(10, y))
-	-- The window as tall as its list; a scroll bar only when it doesn't fit.
-	local MAX_LIST = 480
-	local fits = y <= MAX_LIST
-	local scroll = statsWin.scroll
-	local bar = scroll.ScrollBar or _G["QuestKillXPStatsScrollScrollBar"]
-	if bar then bar:SetShown(not fits) end
-	if fits then scroll:SetVerticalScroll(0) end
-	statsWin:SetSize(fits and 538 or 566, 30 + math.max(14, math.min(y, MAX_LIST)) + 10)
-	scroll:SetPoint("BOTTOMRIGHT", fits and -10 or -30, 10)
+	for _, b in pairs(statsWin.bars) do b:Hide() b.area:Hide() end
+	statsWin.filling = true
+	for _, p in ipairs(lists) do
+		local b, top, bottom = StatBar(p.key), tops[p.first], tops[p.last] + 18
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", c, "TOPLEFT", RIGHT + 5, -top - 16)
+		b:SetPoint("BOTTOMLEFT", c, "TOPLEFT", RIGHT + 5, -bottom + 16)
+		b:SetMinMaxValues(0, p.max)
+		b:SetValue(p.at)
+		b.ScrollUpButton:SetEnabled(p.at > 0)
+		b.ScrollDownButton:SetEnabled(p.at < p.max)
+		b.area:ClearAllPoints()
+		b.area:SetPoint("TOPLEFT", c, "TOPLEFT", 0, -top)
+		b.area:SetPoint("BOTTOMRIGHT", c, "TOPLEFT", RIGHT, -bottom)
+		b:Show()
+		b.area:Show()
+	end
+	statsWin.filling = false
+	c:SetHeight(math.max(10, y))
+	statsWin:SetSize(RIGHT + (wide and 42 or 20), ns.BAR + 6 + y + 10)
 end
 
 local function MakeStatsWin()
-	statsWin = CreateFrame("Frame", "QuestKillXPStats", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	statsWin = CreateFrame("Frame", "QuestKillXPStats", UIParent)
 	statsWin:SetSize(566, 420)
 	statsWin:SetPoint("CENTER", 0, 40)
 	statsWin:SetFrameStrata("DIALOG")
@@ -849,30 +912,20 @@ local function MakeStatsWin()
 	statsWin:RegisterForDrag("LeftButton")
 	statsWin:SetScript("OnDragStart", statsWin.StartMoving)
 	statsWin:SetScript("OnDragStop", statsWin.StopMovingOrSizing)
-	-- The auction house lists' look (Look.lua; user, 2026-12-08).
-	ns.AHLook(statsWin)
-	local head = statsWin:CreateTexture(nil, "BORDER")
-	head:SetPoint("TOPLEFT", 4, -4)
-	head:SetPoint("TOPRIGHT", -4, -4)
-	head:SetHeight(20)
-	head:SetColorTexture(0.45, 0.32, 0.08, 0.85)
-	local title = statsWin:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	title:SetPoint("LEFT", head, "LEFT", 6, 0)
-	title:SetText("Experience: mobs and quests")
-	local close = CreateFrame("Button", nil, statsWin, "UIPanelCloseButton")
-	close:SetPoint("TOPRIGHT", 2, 2)
-	-- The template's click goes through HideUIPanel, which the game blocks
-	-- in combat ("Interface action failed because of an AddOn"): hide directly.
-	close:SetScript("OnClick", function() statsWin:Hide() end)
+	ns.Titled(statsWin, "Experience: mobs and quests")
+	ns.Close(statsWin)
 
-	local scroll = CreateFrame("ScrollFrame", "QuestKillXPStatsScroll", statsWin, "UIPanelScrollFrameTemplate")
-	scroll:SetPoint("TOPLEFT", 10, -30)
-	scroll:SetPoint("BOTTOMRIGHT", -30, 10)
-	local content = CreateFrame("Frame", nil, scroll)
+	local content = CreateFrame("Frame", nil, statsWin)
+	content:SetPoint("TOPLEFT", 10, -ns.BAR - 6)
 	content:SetSize(518, 10)
-	scroll:SetScrollChild(content)
-	statsWin.content, statsWin.scroll = content, scroll
-	statsWin:SetScript("OnShow", FillStats)
+	statsWin.content, statsWin.bars, statsWin.at = content, {}, {}
+	statsWin:SetScript("OnShow", function()
+		statsWin.at = {}   -- from the top each time
+		FillStats()
+	end)
+	-- Another zone: on top now.
+	statsWin:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+	statsWin:SetScript("OnEvent", function(self) if self:IsShown() then FillStats() end end)
 	tinsert(UISpecialFrames, "QuestKillXPStats")
 	statsWin:Hide()
 end
@@ -909,20 +962,12 @@ local function TipCell(justify, font)
 end
 
 local function MakeTip()
-	tip = CreateFrame("Frame", "QuestKillXPTip", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	tip = CreateFrame("Frame", "QuestKillXPTip", UIParent)
 	tip:SetFrameStrata("TOOLTIP")
 	tip:SetClampedToScreen(true)
-	if tip.SetBackdrop then
-		tip:SetBackdrop({
-			bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-			edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-			tile = true, tileSize = 16, edgeSize = 16,
-			insets = { left = 4, right = 4, top = 4, bottom = 4 },
-		})
-		tip:SetBackdropColor(0.06, 0.06, 0.1, 0.92)
-		tip:SetBackdropBorderColor(0.6, 0.6, 0.6, 1)
-	end
+	ns.Box(tip)
 	tip.title = TipCell("LEFT", "GameFontNormalLarge")
+	tip.title:SetTextColor(unpack(ns.Look.GOLD))
 	tip.title:SetText("Experience")
 	-- XP of the level, right of the title.
 	tip.titleRight = TipCell("RIGHT")
@@ -994,6 +1039,7 @@ local function StatsTooltip(owner)
 	local wl, w = 0, { 0, 0, 0 }
 	for i, r in ipairs(rows) do
 		local l = TipLine(i)
+		if r.kind == "head" then for j = 1, 3 do ns.Look.Big(l.c[j]) end end   -- always the first line
 		l.label:SetText(r.label)
 		for j = 1, 3 do l.c[j]:SetText(r.c[j]) end
 		wl = math.max(wl, l.label:GetStringWidth())
@@ -1016,16 +1062,16 @@ local function StatsTooltip(owner)
 	local y, stripe = -34, 0
 	for i, r in ipairs(rows) do
 		local l = TipLine(i)
-		local h = r.kind == "head" and 17 or 15
+		local h = r.kind == "head" and 20 or 15
 		l.bg:ClearAllPoints()
 		l.bg:SetPoint("TOPLEFT", tip, "TOPLEFT", 5, y + 1)
 		l.bg:SetSize(width - 10, h)
 		if r.kind == "head" then
-			l.bg:SetColorTexture(0.45, 0.32, 0.08, 0.55)
+			l.bg:SetColorTexture(unpack(ns.HEAD_BG))
 			stripe = 0
 		else
 			stripe = stripe + 1
-			l.bg:SetColorTexture(1, 1, 1, stripe % 2 == 0 and 0.05 or 0)
+			l.bg:SetColorTexture(ns.STRIPE[1], ns.STRIPE[2], ns.STRIPE[3], stripe % 2 == 0 and ns.STRIPE[4] or 0)
 		end
 		l.bg:Show()
 		local ty = y - (h - 12) / 2
@@ -1095,7 +1141,10 @@ function ns.ShowLevelUpSign(xp, max, ready)
 	local s = killBar.levelUp
 	if not s then
 		s = CreateFrame("Frame", nil, UIParent)
-		s:SetSize(20, 20)
+		-- Twice as big as it was (user, 2026-12-27); the mouse still only on
+		-- its middle: the backpack's button is right under it.
+		s:SetSize(40, 40)
+		s:SetHitRectInsets(10, 10, 10, 10)
 		s:SetFrameStrata(killBar:GetFrameStrata())
 		s:SetFrameLevel(killBar:GetFrameLevel() + 10)
 		-- On the XP bar's right end, not over it: above is the reputation
@@ -1104,7 +1153,7 @@ function ns.ShowLevelUpSign(xp, max, ready)
 		-- A gold burst behind, as the game's flashes.
 		local glow = s:CreateTexture(nil, "BACKGROUND")
 		glow:SetPoint("CENTER")
-		glow:SetSize(38, 38)
+		glow:SetSize(76, 76)
 		glow:SetTexture("Interface\\Cooldown\\star4")
 		glow:SetBlendMode("ADD")
 		glow:SetVertexColor(1, 0.82, 0.2, 0.8)
@@ -1217,6 +1266,8 @@ local function UpdateKillBar()
 	-- Nor over "Kills N (x%)" on the left (at a level's start the green
 	-- stretch begins under it).
 	local floor = 15 + (killBar.text:GetStringWidth() or 0) + 8
+	-- The level-up sign on the right end: the numbers stop before it.
+	local edge = (ready >= max - xp or ns.LEVELUP_TEST) and 34 or 4
 	local function Put(fs, amount, from, to, sign)
 		if amount <= 0 or inner <= 0 then fs:Hide() return end
 		fs:SetText((sign or "+") .. Num(amount))
@@ -1224,7 +1275,7 @@ local function UpdateKillBar()
 		local a = 1 + inner * math.min(from, max) / max
 		local b = 1 + inner * math.min(to, max) / max
 		local x = (a + b) / 2 - w / 2
-		x = math.min(x, inner + 1 - w - 4)
+		x = math.min(x, inner + 1 - w - edge)
 		x = math.max(x, floor)
 		if x < xpR and x + w > xpL then x = xpR end
 		-- Rested, no room left after the others: left of the XP text.

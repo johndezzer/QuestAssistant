@@ -6,6 +6,14 @@ if ns.off then return end -- the old addon is on (Guard.lua)
 -- Run once the saved settings are read, not at all while turned off (Guard.lua).
 ns.Run(function()
 local Plain, Num, Try = ns.Plain, ns.Num, ns.Try
+
+-- XP in the tracker's column, short, so that the column is narrow (user,
+-- 2026-12-28): 1,350 as 1.4k XP, under a thousand as it is.
+local function Short(n)
+	n = math.floor(tonumber(n) or 0)
+	if n < 1000 then return n .. " XP" end
+	return (("%.1fk XP"):format(math.floor(n / 100 + 0.5) / 10):gsub("%.0k", "k"))
+end
 local QuestRewardXP, log = ns.QuestRewardXP, ns.log
 -- The saved table (QuestAssistantDB), read through: it is set on login.
 local DB = setmetatable({}, {
@@ -171,11 +179,12 @@ end
 -- along with it. In combat too (user, 2026-12-25: the row lay over the quests
 -- during a fight), except a block the game protects then (a quest item button
 -- in it or in one below it): that one waits for the fight's end.
+-- The sections' rows (user, 2026-12-28) make their room the same way: every
+-- block by as much as its place in the list needs, the module below too.
 -- When the game lays the tracker out again, its new places are taken as the
 -- originals and shifted anew; blocks no longer wanted are put back.
-local ShiftBlocks
+local ShiftBlocks, ShiftedBy
 do
-local SHIFT = 34   -- the row (24) and room above and below it (user: the ready row stuck to it)
 local shifted = {}   -- block -> { pts = its anchors as the game set them, y1 = first one's y as we set it }
 
 local function Points(b)
@@ -193,9 +202,18 @@ local function Set(b, pts, dy)
 	for _, q in ipairs(pts) do b:SetPoint(q[1], q[2], q[3], q[4], q[5] + dy) end
 end
 
-local function Chained(pts, want)
-	for _, q in ipairs(pts) do if q[2] and want[q[2]] then return true end end
-	return false
+-- How far a block itself goes: what it needs in all, less what the block it
+-- hangs on takes along (itself or through others between them: a quest just
+-- taken is not known here for a moment).
+local function Own(b, pts, want)
+	local down = want[b] or 0
+	for _ = 1, 40 do
+		local up = pts[1] and pts[1][2]
+		if type(up) ~= "table" then break end
+		if want[up] then return down - want[up] end
+		pts = Points(up)
+	end
+	return down
 end
 
 local function CanMove(b)
@@ -204,28 +222,39 @@ local function CanMove(b)
 	return ok and not prot
 end
 
+-- How far down a block stands now by our doing.
+function ShiftedBy(b)
+	local s = shifted[b]
+	local now = s and Points(b)[1]
+	return now and math.abs(now[5] - s.y1) < 0.5 and s.down or 0
+end
+
+-- want: block -> how far down, in all (less than 0: up).
 function ShiftBlocks(want)
 	local moved = false
 	for b, s in pairs(shifted) do
 		local now = Points(b)
-		local still = now[1] and math.abs(now[1][5] - s.y1) < 0.5
-		if not want[b] or Chained(now, want) then
-			if not still then
-				shifted[b] = nil
-			elseif CanMove(b) then
-				pcall(Set, b, s.pts, 0)
-				shifted[b] = nil
-				moved = true
-			end   -- else put back once it can be moved
-		elseif not still then
+		if not (now[1] and math.abs(now[1][5] - s.y1) < 0.5) then
 			shifted[b] = nil   -- laid out again by the game: shifted anew below
+		else
+			local down = want[b] and Own(b, s.pts, want) or 0
+			if math.abs(down - s.down) > 0.5 and CanMove(b) then   -- else once it can be moved
+				pcall(Set, b, s.pts, -down)
+				if down == 0 then
+					shifted[b] = nil
+				else
+					s.down, s.y1 = down, s.pts[1][5] - down
+				end
+				moved = true
+			end
 		end
 	end
 	for b in pairs(want) do
 		if not shifted[b] and CanMove(b) then
 			local pts = Points(b)
-			if pts[1] and not Chained(pts, want) and pcall(Set, b, pts, -SHIFT) then
-				shifted[b] = { pts = pts, y1 = pts[1][5] - SHIFT }
+			local down = Own(b, pts, want)
+			if pts[1] and down ~= 0 and pcall(Set, b, pts, -down) then
+				shifted[b] = { pts = pts, down = down, y1 = pts[1][5] - down }
 				moved = true
 			end
 		end
@@ -235,9 +264,6 @@ end
 end -- do (ready quests down)
 
 local reShift   -- set while UpdateTrackerXP runs again after a shift
--- The share of the header picture's width that is transparent at its left
--- end (seen in game: 13 of 398 px), cut off when it is stretched.
-local HEAD_CUT = 0.033
 
 -- The tracker on screen: Questie's own when it is shown (Questie then hides
 -- the game's; seen in game 2026-12-04: our column and totals were gone),
@@ -263,6 +289,17 @@ if type(QuestAssistantDB) == "table" then QuestAssistantDB.trackerHeight = nil e
 local grip
 local gripSizing = false     -- the grip is being dragged
 local MIN_H = 120
+-- The least height is forgotten too: with the list folded the grip lay over the
+-- plus, a click meant for that set it, and one quest was left of the list (user,
+-- 2026-12-28).
+if type(QuestAssistantDB) == "table" and (tonumber(QuestAssistantDB.trackerLimit) or MIN_H + 1) <= MIN_H then
+	QuestAssistantDB.trackerLimit = nil
+end
+-- The sections' rows are ours, the game does not count them: the tracker is
+-- this much shorter for it, so that the list with them ends where it did.
+-- Less by as much as the list is moved up (user, 2026-12-28: the empty place
+-- of the hidden "All Objectives" over it): below 0 the tracker is longer.
+local sectionRoom = 0
 
 -- The game's tracker to the height (nil: back to the game's own). Its own
 -- UpdateHeight ignores Edit Mode's height while the tracker stands in its
@@ -284,11 +321,27 @@ local function ApplyTrackerHeight(h)
 	local f = _G.ObjectiveTrackerFrame
 	if not f or not CanSize(f) then return false end
 	if h then
-		pcall(f.SetHeight, f, h)
+		pcall(f.SetHeight, f, math.max(MIN_H, h - sectionRoom))
 	elseif f.UpdateHeight then
 		pcall(f.UpdateHeight, f)
 	end
 	return true
+end
+
+-- A moment later: what the tracker does on it must be followed by our update.
+local roomSoon, roomNext
+local function SectionRoom(room)
+	roomNext = room   -- the last one asked for counts
+	if room == sectionRoom or roomSoon then return end
+	roomSoon = true
+	C_Timer.After(0, function()
+		roomSoon = nil
+		local f = _G.ObjectiveTrackerFrame
+		if not f or not CanSize(f) then return end   -- asked for again with the next update
+		if roomNext == sectionRoom then return end
+		sectionRoom = roomNext
+		ApplyTrackerHeight(DB.trackerLimit)
+	end)
 end
 
 -- A zone's quests all put on the tracker (LogSections.lua's ticks): if the
@@ -302,12 +355,21 @@ function ns.TrackerRoom()
 	if ns.UpdateTrackerXP then pcall(ns.UpdateTrackerXP) end
 end
 
+-- The game's own height is taken from its call, never read back: reading it
+-- between the game's and ours counts as a new size, the game then lays the
+-- tracker out again, and so on with every frame (user, 2026-12-28: "it jerks").
 do
 	local f = _G.ObjectiveTrackerFrame
 	if f and f.UpdateHeight and hooksecurefunc then
+		local set   -- the height last set
+		hooksecurefunc(f, "SetHeight", function(_, h) set = h end)
 		hooksecurefunc(f, "UpdateHeight", function(self)
-			local h = DB.trackerLimit
-			if h and CanSize(self) then pcall(self.SetHeight, self, h) end
+			local h = DB.trackerLimit or sectionRoom ~= 0 and set
+			set = nil
+			if h and CanSize(self) then
+				pcall(self.SetHeight, self, math.max(MIN_H, h - sectionRoom))
+				set = nil   -- ours, not the game's
+			end
 		end)
 	end
 end
@@ -342,7 +404,13 @@ local function MakeGrip()
 	grip:RegisterForClicks("RightButtonUp")
 	grip:Hide()
 	local wait = 0
+	local fromX, fromY   -- where it was pressed; nil once dragged from there
 	local function Sizing(_, elapsed)
+		if fromX then   -- a click alone sets no height
+			local x, y = GetCursorPosition()
+			if math.abs(x - fromX) < 5 and math.abs(y - fromY) < 5 then return end
+			fromX = nil
+		end
 		wait = wait + elapsed
 		if wait < 0.1 then return end
 		wait = 0
@@ -356,6 +424,7 @@ local function MakeGrip()
 		if button ~= "LeftButton" or (InCombatLockdown and InCombatLockdown()) then return end
 		gripSizing = true
 		wait = 0.1
+		fromX, fromY = GetCursorPosition()
 		self:SetScript("OnUpdate", Sizing)
 	end)
 	grip:SetScript("OnMouseUp", function(self, button)
@@ -405,6 +474,89 @@ do
 	end)
 end
 
+-- The sections' rows, as in the quest log but lower (user, 2026-12-28): the
+-- sign and the name at the list's left edge (user), the XP column's line broken
+-- there; a line under them and one over them (user), the first one has the
+-- list's own edge over it.
+-- The first one stands in the place of the tracker's header, hidden then (user,
+-- 2026-12-28: "remove the whole strip, leave only the minus").
+-- A row's height at least; its lower line over the title (the quest's icon rises
+-- 6 over it); free over the row, under the last line (user, 2026-12-28: the
+-- rows stuck to the quests). As much free over and under each, also "In
+-- progress" and "Ready to turn in".
+local SEC_H, SEC_UP, SEC_PAD = 26, 14, 8
+local SEC_ROOM = SEC_PAD + SEC_UP - 10   -- with the row's height, how far the quests go down for it: 10 are free between two
+
+-- The hidden "All Objectives" minus takes no clicks: our own stands there.
+local muted
+local function Mute(b)
+	if muted and muted ~= b then
+		muted:EnableMouse(true)
+		muted = nil
+	end
+	if b and not muted then
+		b:EnableMouse(false)
+		muted = b
+	end
+end
+
+local lastLift = 0   -- how far the list was moved up, in the tracker's own units
+
+-- The sections' names and those of the sums a little larger than the quests'
+-- titles (user, 2026-12-28: a heading is larger than what is under it; "In
+-- progress" and "Ready to turn in" as "Zones"). titleFont: the titles' font as last seen, kept for the
+-- list folded.
+local titleFont
+local function LikeTitle(fs)
+	local f = titleFont or {}
+	fs:SetFontObject(f.obj or "GameFontNormal")
+	local file, size, flags = f.file, f.size, f.flags
+	if not (file and size) then file, size, flags = fs:GetFont() end
+	if file and size then fs:SetFont(file, size + 2, flags or "") end
+end
+
+-- The header's minus, at the end of the first section's row; y nil: put back.
+local minus   -- { b = the button, pts = its anchors as the game set them, dx, dy = how far left and down }
+local function MoveMinus(b, y, right)
+	local function To(m, dx, dy)
+		if not CanSize(m.b) then return false end
+		m.b:ClearAllPoints()
+		for _, q in ipairs(m.pts) do m.b:SetPoint(q[1], q[2], q[3], q[4] - dx, q[5] - dy) end
+		m.dx, m.dy = dx, dy
+		return true
+	end
+	if minus and (minus.b ~= b or not y) and To(minus, 0, 0) then minus = nil end
+	if not (b and y and right) or minus and minus.b ~= b then return end
+	local top, bot, r = b:GetTop(), b:GetBottom(), b:GetRight()
+	if not (top and bot and r) then return end
+	if not minus then
+		minus = { b = b, pts = {}, dx = 0, dy = 0 }
+		for i = 1, b:GetNumPoints() do
+			local p, rel, rp, x, py = b:GetPoint(i)
+			minus.pts[i] = { p, rel, rp, x or 0, py or 0 }
+		end
+	end
+	local k = b:GetEffectiveScale() / UIParent:GetEffectiveScale()
+	local dx, dy = r + minus.dx - right / k, (top + bot) / 2 + minus.dy - y / k
+	if math.abs(dx - minus.dx) > 0.5 or math.abs(dy - minus.dy) > 0.5 then To(minus, dx, dy) end
+end
+
+local function SectionRow(k)
+	local all = trackHolder.sections or {}
+	trackHolder.sections = all
+	local s = all[k]
+	if not s then
+		s = { icon = trackHolder:CreateTexture(nil, "ARTWORK"), line = trackHolder:CreateTexture(nil, "ARTWORK"),
+			edge = trackHolder:CreateTexture(nil, "ARTWORK"),
+			name = trackHolder:CreateFontString(nil, "OVERLAY", "GameFontNormal") }
+		s.icon:SetSize(14, 14)   -- clear of the lines (user: they stuck to it)
+		s.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		s.name:SetJustifyH("LEFT")
+		all[k] = s
+	end
+	return s
+end
+
 local function UpdateTrackerXP()
 	local tracker, isQuestie = ShownTracker()
 	local n = 0
@@ -412,11 +564,18 @@ local function UpdateTrackerXP()
 	local pendingTotal = 0
 	local dimNow = {}
 	local divY, divL, divR      -- where the "Ready to turn in" divider goes (none: nil)
-	local colLeft, colItems     -- the XP column's left edge and its labels
+	local colLeft, colRight, colItems   -- the XP column's edges and its labels
 	local bandL, bandR          -- the whole block, column and tracker: tints and totals plate
 	local titleX                -- where the quest titles start
+	local listTop               -- the list's top edge, under the header
 	local gapTop, gapBot        -- the free space between the last quest in progress and the first ready one
 	local readyBlocks = {}      -- frames holding just one ready quest each (to move down)
+	local quests, sections = {}, {}   -- the listed quests' blocks top to bottom; the sections' rows
+	local room = 0              -- what the sections' rows take
+	local over, minusY          -- the header over the quests; where its minus goes
+	local secH = SEC_H          -- a section row's height
+	local topHead               -- "All Objectives", when another header is under it
+	local lead, lift = nil, 0   -- the tracker's first module; how far up it goes
 	local custom = DB.trackerAlways or trackHover or ns.trackerTour   -- ns.trackerTour: the intro shows it
 	if tracker and tracker:IsVisible() and not DB.noTrackerXP and custom then
 		-- Every quest of the log with XP: green when it can be handed in,
@@ -456,7 +615,18 @@ local function UpdateTrackerXP()
 				end
 			end
 		end
+		if lowest then lowest = lowest - (SEC_PAD - 5) end   -- "Ready to turn in" stands 5 under it
 		table.sort(rows, function(a, b) return a.top > b.top end)
+		-- "All Objectives" is hidden (below) and no line of the list: the list
+		-- may stand in its place.
+		if not isQuestie and tracker.Header then
+			local at, other
+			for i, t in ipairs(rows) do
+				local p = t.fs:GetParent()
+				if p == tracker.Header then at = at or i elseif p and p.MinimizeButton then other = true end
+			end
+			if at and other then topHead = table.remove(rows, at) end
+		end
 		-- The XP stands in a column of its own LEFT of the tracker, level with
 		-- each quest's title (user: over the tracker it ran into the text).
 		-- The column's right edge: left of the quest icons before the titles.
@@ -467,7 +637,7 @@ local function UpdateTrackerXP()
 				if l and (not textLeft or l * scale < textLeft) then textLeft = l * scale end
 			end
 		end
-		local colRight = (textLeft or (tracker:GetLeft() or 0) * scale) - 28
+		colRight = (textLeft or (tracker:GetLeft() or 0) * scale) - 34   -- clear of the icons (user: they ran into the line)
 		if isQuestie then
 			-- Questie: two icons before each title and zone names further
 			-- left; the column left of every line of it.
@@ -492,25 +662,10 @@ local function UpdateTrackerXP()
 				trackHolder.probe = probe
 			end
 			local widest = 0
-			-- The quest's signs before its XP (QuestChain.lua): elite skull,
-			-- dungeon eye; blanks of the same width keep the numbers in line.
-			-- No sign column at all when no tracked quest has one.
-			local anyMark = false
-			for _, t in ipairs(rows) do
-				if t.quest and ns.QuestMarks then
-					local e, d = ns.QuestMarks(t.quest.id, false)
-					t.quest.marked = (e or d) and true or false
-					anyMark = anyMark or t.quest.marked
-				end
-			end
+			-- No skull or eye before the XP (user, 2026-12-28).
 			for _, t in ipairs(rows) do
 				if t.quest then
-					t.quest.mark = (anyMark and ns.QuestMark) and ns.QuestMark(t.quest.id, false) or ""
-				end
-			end
-			for _, t in ipairs(rows) do
-				if t.quest then
-					probe:SetText(t.quest.mark .. Num(t.quest.xp) .. " XP")
+					probe:SetText(Short(t.quest.xp))
 					widest = math.max(widest, probe:GetStringWidth() or 0)
 				end
 			end
@@ -529,16 +684,16 @@ local function UpdateTrackerXP()
 			end
 			if limit - trackRight >= widest + 20 then colRight = trackRight + widest + 16 end
 		end
-		-- The labels, left-aligned in the column (user: numbers lined up on the left).
+		-- The numbers right-aligned in the column (user, 2026-12-28: before,
+		-- on the left).
 		local items, colW = {}, 0
 		for _, t in ipairs(rows) do
 			local r = t.quest
 			if r then
 				n = n + 1
 				local l = TrackLabel(n)
-				l:SetText((r.mark or "") .. Num(r.xp) .. " XP")
-				l:SetJustifyH("LEFT")
-				if r.done then l:SetTextColor(0.4, 1, 0.4) else l:SetTextColor(1, 0.82, 0) end
+				l:SetText(Short(r.xp))
+				if r.done then l:SetTextColor(0.4, 1, 0.4) else l:SetTextColor(unpack(ns.Look.GOLD)) end
 				l:SetAlpha(r.done and 0.5 or 1)
 				l:Show()
 				colW = math.max(colW, l:GetStringWidth() or 0)
@@ -554,7 +709,7 @@ local function UpdateTrackerXP()
 		-- The sums stand in the column too: as wide as the widest of them.
 		for _, v in ipairs({ pendingTotal, total }) do
 			if v > 0 and trackHolder.probe then
-				trackHolder.probe:SetText(Num(v) .. " XP")
+				trackHolder.probe:SetText(Short(v))
 				colW = math.max(colW, trackHolder.probe:GetStringWidth() or 0)
 			end
 		end
@@ -572,9 +727,106 @@ local function UpdateTrackerXP()
 		end
 		for _, it in ipairs(items) do
 			it.l:ClearAllPoints()
-			it.l:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", colLeft + 6, it.top)
+			it.l:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", colRight - 6, it.top)
 		end
 		colItems = items
+		-- The sections of the quests in progress, a row wherever another one
+		-- starts; the ready ones stand under their own row. Not on Questie's
+		-- tracker: its lines are never moved.
+		if not isQuestie and ns.QuestSections and items[1] then
+			local kinds, blocks = ns.QuestSections(), {}
+			for i, t in ipairs(rows) do
+				local id = t.quest and t.quest.id or TitleQuestID(t.fs)
+				local info = id and log[id]
+				if info then
+					local b = t.fs:GetParent()
+					if not b or b == tracker or blocks[b] then   -- not a block each: nothing moved
+						quests = {}
+						break
+					end
+					blocks[b] = true
+					quests[#quests + 1] = { i = i, block = b, done = info.complete and true or false, kind = kinds[id] or "zone" }
+				end
+			end
+			local title = quests[1] and rows[quests[1].i].fs
+			if title then
+				local file, size, flags = title:GetFont()
+				titleFont = { obj = Try(title.GetFontObject, title), file = file, size = size and size * scale, flags = flags }
+			end
+			secH = math.max(SEC_H, math.ceil(titleFont and titleFont.size or 12) + 14)
+			local secDown = secH + SEC_ROOM   -- how far the quests go down for a row
+			local last, down, seen, again = nil, 0, {}, false
+			for k, q in ipairs(quests) do
+				if not q.done and q.kind ~= last then
+					sections[#sections + 1] = { i = q.i, kind = q.kind, first = k == 1 }
+					if k > 1 then down = down + secDown end
+					again = again or seen[q.kind]
+					last, seen[q.kind] = q.kind, true
+				end
+				q.down = down
+			end
+			-- One section in two places: not in our order yet (SortTracker).
+			if again and ns.SortTracker then C_Timer.After(0.5, function() pcall(ns.SortTracker) end) end
+			-- By the tracked quests, not the listed ones: those hang on the height.
+			if quests[1] then
+				local has, count = {}, 0
+				for _, r in ipairs(ready) do
+					local kind = kinds[r.id] or "zone"
+					if not r.done and not has[kind] then
+						has[kind] = true
+						count = count + 1
+					end
+				end
+				room = math.max(0, count - 1) * secDown
+			end
+		end
+		-- Over the first quest's icon and its glow, taller than the title (user,
+		-- 2026-12-28: it ran over the header's line).
+		if items[1] then
+			for _, t in ipairs(rows) do
+				if t.quest then break end
+				local p = t.fs:GetParent()
+				if p and p.MinimizeButton then over = p end
+			end
+			local top, up = items[1].top, 12
+			for _, s in ipairs(sections) do
+				-- Only in the room made for it (in combat some blocks stay put);
+				-- the header, hidden, is no line in the way.
+				local prev = rows[s.i - 1]
+				if prev and over and prev.fs:GetParent() == over then prev = nil end
+				s.top = rows[s.i].top
+				s.shown = not prev or prev.fs:GetBottom() * scale - s.top >= SEC_UP + secH - 2
+				if s.first and s.shown then top, up = s.top, SEC_UP + secH end
+			end
+			listTop = top + up
+			minusY = up == 12 and top - 6 or listTop - secH / 2
+		end
+		-- All of it up into the empty place of "All Objectives" (user,
+		-- 2026-12-28), more quests fit below then. Folded: its header's plate.
+		-- Not with the look only under the mouse: the list would jump.
+		if topHead and DB.trackerAlways and type(tracker.modules) == "table" then
+			for _, m in ipairs(tracker.modules) do
+				if m:IsShown() and (Try(m.GetContentsHeight, m) or 0) > 0 then
+					lead = m
+					break
+				end
+			end
+			local h = lead and lead.Header
+			local top = h and h == over and listTop
+			for _, t in ipairs(h and not top and rows or {}) do
+				if t.fs:GetParent() == h and t.fs:GetBottom() then
+					top = (t.top + t.fs:GetBottom() * scale) / 2 + 16
+					break
+				end
+			end
+			local limit = tracker.Header:GetTop()
+			if top and limit then
+				-- From where the game itself puts it.
+				lift = math.max(0, math.floor(limit - top / scale - ShiftedBy(lead)))
+				if math.abs(lift - lastLift) < 1.5 then lift = lastLift end
+				lastLift = lift
+			end
+		end
 		-- Ready quests at half alpha: the quest's own block (title, lines, icon)
 		-- when its title sits in a frame holding only this quest; else just its
 		-- text lines (title down to the next quest's title).
@@ -623,7 +875,7 @@ local function UpdateTrackerXP()
 				end
 			end
 		end
-		-- The column's backing (dark, gold edges, like the addon's tables), in two
+		-- The column's backing (dark, the windows' gold edge), in two
 		-- parts with a gap at the divider: the quests to do, then the ready ones.
 		local parts = { {}, {} }
 		for _, it in ipairs(colItems) do
@@ -637,21 +889,20 @@ local function UpdateTrackerXP()
 				col:SetFrameLevel(math.max(0, trackHolder:GetFrameLevel() - 1))
 				local bg = col:CreateTexture(nil, "BACKGROUND")
 				bg:SetAllPoints(col)
-				bg:SetColorTexture(0.08, 0.06, 0.03, 0.35)
+				bg:SetColorTexture(unpack(ns.SEE_THROUGH))
 				-- The tint of its part (yellow / green), over the dark backing.
 				col.tint = col:CreateTexture(nil, "ARTWORK")
 				col.tint:SetAllPoints(col)
-				for _, side in ipairs({ "LEFT", "RIGHT" }) do
-					local e = col:CreateTexture(nil, "BORDER")
-					e:SetColorTexture(0.6, 0.45, 0.15, 0.6)
-					e:SetWidth(1)
-					e:SetPoint("TOP" .. side)
-					e:SetPoint("BOTTOM" .. side)
-				end
+				local e = col:CreateTexture(nil, "BORDER")
+				e:SetColorTexture(unpack(ns.Look.RIM))
+				e:SetWidth(1)
+				e:SetPoint("TOPLEFT")
+				e:SetPoint("BOTTOMLEFT")
+				col.right = {}   -- the right edge, in pieces between the sections' rows
 				trackHolder["col" .. k] = col
 			end
 			if #list > 0 then
-				local top, bottom = list[1].top + 4, list[#list].bottom - 4
+				local top, bottom = k == 1 and listTop or list[1].top + 4, list[#list].bottom - 4
 				-- Each part reaches the divider line, a small gap either side of it;
 				-- the last one goes down to the end of the list (as the tints).
 				if divY and k == 1 then bottom = divY + 4 end
@@ -663,6 +914,30 @@ local function UpdateTrackerXP()
 				col:ClearAllPoints()
 				col:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", colLeft, top)
 				col:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMLEFT", colRight, bottom)
+				local from, np = top, 0
+				local function Piece(to)
+					if from - to < 1 then return end
+					np = np + 1
+					local e = col.right[np]
+					if not e then
+						e = col:CreateTexture(nil, "BORDER")
+						e:SetColorTexture(unpack(ns.GRID))
+						e:SetWidth(1)
+						col.right[np] = e
+					end
+					e:ClearAllPoints()
+					e:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", colRight, from)
+					e:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMLEFT", colRight, to)
+					e:Show()
+				end
+				for _, s in ipairs(k == 1 and sections or {}) do
+					if s.shown then
+						Piece(s.top + SEC_UP + secH)
+						from = s.top + SEC_UP
+					end
+				end
+				Piece(bottom)
+				for i = np + 1, #col.right do col.right[i]:Hide() end
 				col:Show()
 			else
 				col:Hide()
@@ -673,14 +948,38 @@ local function UpdateTrackerXP()
 		-- column and the tracker. Our own frame just under the tracker's level
 		-- (the tracker itself is not touched), so its text stays on top.
 		local tl, tr = (tracker:GetLeft() or 0) * scale, (tracker:GetRight() or 0) * scale
-		bandL, bandR = math.min(colLeft, tl), math.max(colRight, tr)
+		-- To the right as far as its widest line (user, 2026-12-28: empty space
+		-- there); the tracker's own width with other lists on it (their
+		-- headers), folded, or on Questie's.
+		local fit = over and items[1] and not isQuestie and (titleX or 0) + 120 or tr
+		local heads = {}
+		for _, t in ipairs(rows) do
+			local p = t.fs:GetParent()
+			if p and p.MinimizeButton then heads[#heads + 1] = p end
+		end
+		for _, p in ipairs(heads) do if p ~= over then fit = math.max(fit, tr) end end
+		for _, t in ipairs(fit < tr and rows or {}) do
+			local f, p = t.fs, t.fs:GetParent()
+			if not (p and p.MinimizeButton) then
+				local w = f.GetWrappedWidth and Try(f.GetWrappedWidth, f) or f:GetStringWidth() or 0
+				fit = math.max(fit, ((f:GetLeft() or 0) + math.min(w, f:GetWidth() or w)) * scale + 8)
+			end
+		end
+		for _, q in ipairs(fit < tr and quests or {}) do
+			-- Its item button, progress bars.
+			for f in pairs(type(q.block.addedRegions) == "table" and q.block.addedRegions or {}) do
+				f = f.Bar or f
+				if f.IsShown and f:IsShown() then fit = math.max(fit, (f:GetRight() or 0) * scale + 6) end
+			end
+		end
+		bandL, bandR = math.min(colLeft, tl), math.max(colRight, math.min(fit, tr))
 		local bands = trackHolder.bands
 		if not bands then
 			bands = CreateFrame("Frame", nil, UIParent)
 			-- The dark backing of the XP column under the whole block: the 10%
 			-- tints alone let the world show through (water: blue, user 2026-11-29).
 			bands.base = bands:CreateTexture(nil, "BACKGROUND", nil, -1)
-			bands.base:SetColorTexture(0.08, 0.06, 0.03, 0.35)
+			bands.base:SetColorTexture(unpack(ns.SEE_THROUGH))
 			bands.todo = bands:CreateTexture(nil, "BACKGROUND")
 			bands.todo:SetColorTexture(1, 0.82, 0.1, 0.05)
 			bands.ready = bands:CreateTexture(nil, "BACKGROUND")
@@ -725,68 +1024,89 @@ local function UpdateTrackerXP()
 		end
 		-- The top one ("All Objectives") hidden (user: why two headers): the
 		-- whole header at alpha 0, its place stays (the tracker is laid out by the game).
-		if #heads >= 2 then
-			local p = heads[1].p
+		if topHead then
+			local p = tracker.Header
 			if not bands.hidden[p] then hideNow[p] = p:GetAlpha() else hideNow[p] = bands.hidden[p] end
-			table.remove(heads, 1)
 		end
+		-- A see-through plate with the block's gold edge round each header
+		-- (user, 2026-12-28: "XP", "Quests" and the minus hung in the air), as
+		-- wide as the block. In place of the game's own picture (alpha 0): two
+		-- borders showed at once before. None over the open list: there the
+		-- header is hidden, but for its minus (user).
 		for _, h in ipairs(heads) do
 			local bg = h.bg
-			if bandL < bg:GetLeft() * scale - 2 then
+			local fsTop, fsBot = h.fs:GetTop(), h.fs:GetBottom()
+			if h.p == over then
+				for _, f in ipairs({ bg, h.fs }) do
+					if not bands.hidden[f] then hideNow[f] = f:GetAlpha() else hideNow[f] = bands.hidden[f] end
+				end
+			elseif fsTop and fsBot then
 				nh = nh + 1
-				-- The game's own picture, stretched to the whole block, in place of
-				-- the header's own (alpha 0): one background, one border (user: a
-				-- border of ours over the game's showed twice). Its transparent
-				-- left end is cut off, so the visible edge is the column's edge.
 				local c = bands.heads[nh]
 				if not c then
-					c = bands:CreateTexture(nil, "BORDER")
+					c = CreateFrame("Frame", nil, bands)
+					c.bg = c:CreateTexture(nil, "BACKGROUND")
+					c.bg:SetAllPoints(c)
+					c.bg:SetColorTexture(unpack(ns.HEAD_BG))
+					for _, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+						local e = c:CreateTexture(nil, "BORDER")
+						e:SetColorTexture(unpack(ns.Look.RIM))
+						if side == "TOP" or side == "BOTTOM" then
+							e:SetHeight(1)
+							e:SetPoint(side .. "LEFT")
+							e:SetPoint(side .. "RIGHT")
+						else
+							e:SetWidth(1)
+							e:SetPoint("TOP" .. side)
+							e:SetPoint("BOTTOM" .. side)
+						end
+						c[side] = e
+					end
 					bands.heads[nh] = c
 				end
 				if not bands.hidden[bg] then hideNow[bg] = bg:GetAlpha() else hideNow[bg] = bands.hidden[bg] end
-				-- The picture as the game draws it while the list is open; kept, as
-				-- a collapsed header lost it (user, 2026-11-29: no bar when collapsed).
-				local atlas = bg.GetAtlas and bg:GetAtlas()
-				local file = not atlas and bg:GetTexture()
-				local okC, ulx, uly, llx, lly, urx, ury, lrx, lry = pcall(bg.GetTexCoord, bg)
-				local fsTop, fsBot = h.fs:GetTop(), h.fs:GetBottom()
-				local fsMid = fsTop and fsBot and (fsTop + fsBot) / 2 * scale
-				local bgTop, bgBot = bg:GetTop() * scale, bg:GetBottom() * scale
-				if bg:IsShown() and (atlas or file) and (hideNow[bg] or 0) > 0 and bgTop - bgBot > 4 then
-					local look = { atlas = atlas, file = file, color = { bg:GetVertexColor() }, alpha = hideNow[bg],
-						h = bgTop - bgBot, dy = fsMid and (bgTop - fsMid) }
-					if okC and ulx then
-						look.coord = { math.min(ulx, llx), math.max(urx, lrx), math.min(uly, ury), math.max(lly, lry) }
-					end
-					bands.look = look
-					DB.headLook = look   -- kept for a list collapsed at login
-				end
-				bands.look = bands.look or DB.headLook
-				local look = bands.look
-				if look then
-					if look.atlas then c:SetAtlas(look.atlas) else c:SetTexture(look.file) end
-					local q = look.coord
-					if q then c:SetTexCoord(q[1] + HEAD_CUT * (q[2] - q[1]), q[2], q[3], q[4]) end
-					c:SetVertexColor(unpack(look.color))
-					c:SetAlpha(look.alpha)
-					-- Its own place, or (shrunk while collapsed) the kept height
-					-- round the header's text.
-					if bgTop - bgBot < look.h * 0.6 and fsMid and look.dy then
-						bgTop = fsMid + look.dy
-						bgBot = bgTop - look.h
-					end
-					c:ClearAllPoints()
-					c:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", bandL, bgTop)
-					c:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMLEFT", bg:GetRight() * scale, bgBot)
-					c:Show()
-				else
-					-- Nothing seen yet to copy: the game's own stays.
-					c:Hide()
-					hideNow[bg] = nil
-				end
+				local mid = (fsTop + fsBot) / 2 * scale
+				local half = 16
+				c:SetFrameLevel(bands:GetFrameLevel())   -- under the tracker's text
+				c:ClearAllPoints()
+				c:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", bandL, mid + half)
+				c:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMLEFT", bandR, mid - half)
+				c:Show()
 			end
 		end
 		for i = nh + 1, #bands.heads do bands.heads[i]:Hide() end
+		for k, sec in ipairs(sections) do
+			local s, look = SectionRow(k), ns.SectionLook[sec.kind]
+			local y = sec.top + SEC_UP
+			s.icon:SetTexture(look.icon)
+			s.icon:ClearAllPoints()
+			s.icon:SetPoint("CENTER", UIParent, "BOTTOMLEFT", bandL + 13, y + (secH + 1) / 2)
+			LikeTitle(s.name)
+			s.name:SetText(look.name)
+			s.name:SetTextColor(unpack(ns.Look.GOLD))
+			s.name:ClearAllPoints()
+			s.name:SetPoint("LEFT", UIParent, "BOTTOMLEFT", bandL + 26, y + (secH + 1) / 2)
+			-- The dark band of our tables' heads behind it (user, 2026-12-28): the
+			-- XP column's part over the column, the rest under the game's minus.
+			if not s.band then
+				s.band = trackHolder:CreateTexture(nil, "BACKGROUND")
+				s.bandRest = bands:CreateTexture(nil, "BACKGROUND", nil, 2)
+			end
+			for tex, x in pairs({ [s.band] = { bandL, colRight }, [s.bandRest] = { colRight, bandR } }) do
+				tex:SetColorTexture(unpack(ns.HEAD_BG))
+				tex:ClearAllPoints()
+				tex:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x[1], y + secH)
+				tex:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMLEFT", x[2], y)
+			end
+			s.line:SetColorTexture(unpack(ns.GRID))
+			s.line:ClearAllPoints()
+			s.line:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", bandL, y + 1)
+			s.line:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMLEFT", bandR, y)
+			s.edge:SetColorTexture(unpack(ns.GRID))
+			s.edge:ClearAllPoints()
+			s.edge:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", bandL, y + secH + 1)
+			s.edge:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMLEFT", bandR, y + secH)
+		end
 		-- "XP" in the header row over the XP column (user), in the header's font.
 		local xh = bands.xpHead
 		if not xh then
@@ -795,7 +1115,7 @@ local function UpdateTrackerXP()
 			xh:SetText("XP")
 			bands.xpHead = xh
 		end
-		local hf = heads[1] and heads[1].fs
+		local hf = heads[1] and heads[1].p ~= over and heads[1].fs
 		local hTop, hBot = hf and hf:GetTop(), hf and hf:GetBottom()
 		if hTop and hBot and colRight < (hf:GetLeft() or 0) * scale then
 			local okF, font = pcall(hf.GetFontObject, hf)
@@ -813,16 +1133,16 @@ local function UpdateTrackerXP()
 		if first and lowest then
 			if bands.base then
 				-- From the column's right edge: the column has this backing already.
-				Band(bands.base, first.top + 4, bottom)
-				bands.base:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", colRight, first.top + 4)
+				Band(bands.base, listTop, bottom)
+				bands.base:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", colRight, listTop)
 			end
 			if divY then
-				Band(bands.todo, first.top + 4, divY + 4)
+				Band(bands.todo, listTop, divY + 4)
 				Band(bands.ready, divY - 4, bottom)
 			else
 				local allDone = true
 				for _, it in ipairs(colItems) do if not it.done then allDone = false end end
-				Band(allDone and bands.ready or bands.todo, first.top + 4, bottom)
+				Band(allDone and bands.ready or bands.todo, listTop, bottom)
 			end
 		end
 		bands:Show()
@@ -835,11 +1155,13 @@ local function UpdateTrackerXP()
 		for bg, a in pairs(b.hidden or {}) do pcall(bg.SetAlpha, bg, a) end
 		b.hidden = {}
 	end
+	Mute(topHead and tracker.Header.MinimizeButton)
+	MoveMinus(over and over.MinimizeButton, minusY, bandR and bandR - 1)
 	-- The footer row of the quests in progress (user): right after the last of
 	-- them, in the free space before the first ready quest (the tracker's own
 	-- lines are never moved). A dark strip across the block: the sum in the XP
-	-- column under the numbers, "In progress" where the titles start, a green
-	-- line under it where the ready quests begin.
+	-- column under the numbers, "In progress" where the titles start, a
+	-- thin line under it where the ready quests begin.
 	if not readyDivider then
 		local h = TrackHolder()
 		readyDivider = {
@@ -848,33 +1170,31 @@ local function UpdateTrackerXP()
 			num = h:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"),
 			text = h:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"),
 		}
-		readyDivider.plate:SetColorTexture(0.08, 0.06, 0.03, 0.85)
-		readyDivider.top:SetColorTexture(1, 0.82, 0, 0.5)
-		readyDivider.bottom:SetColorTexture(0.4, 1, 0.4, 0.6)
+		readyDivider.plate:SetColorTexture(unpack(ns.HEAD_BG))
+		readyDivider.top:SetColorTexture(unpack(ns.GRID))
+		readyDivider.bottom:SetColorTexture(unpack(ns.GRID))
 		readyDivider.top:SetHeight(1)
 		readyDivider.bottom:SetHeight(1)
-		readyDivider.num:SetJustifyH("LEFT")
-		readyDivider.num:SetTextColor(1, 0.82, 0)
+		readyDivider.num:SetJustifyH("RIGHT")
+		readyDivider.num:SetTextColor(unpack(ns.Look.GOLD))
 		readyDivider.text:SetJustifyH("LEFT")
 		readyDivider.text:SetText("In progress")
-		readyDivider.text:SetTextColor(1, 0.82, 0)
+		readyDivider.text:SetTextColor(unpack(ns.Look.GOLD))
 	end
 	-- Not on Questie's tracker (no room made there: it would cover a line);
 	-- the In progress sum is then on the plate under the list.
 	local stripWanted = divY ~= nil and colLeft ~= nil and pendingTotal > 0 and not isQuestie
 	-- Never over the quests: only once the ready ones are moved down (below;
 	-- then all is measured again). Until then its sum is on that plate too.
-	local stripShown = stripWanted and (gapTop - gapBot) >= 24
+	local stripShown = stripWanted and (gapTop - gapBot) >= secH
 	do
 		local d = readyDivider
 		if stripShown then
 			local L, R = bandL or divL, bandR or divR
-			-- 24 high (user: room above and below the text), just under the last
-			-- quest in progress; the rest of the gap stays free above the first
-			-- ready quest (its padding).
+			-- As high as a section's row, as much free over and under it.
 			local gap = gapTop - gapBot
-			local top = (gap >= 30) and (gapTop - 3) or (divY + 12)
-			local bot = top - 24
+			local top = (gap >= SEC_PAD + secH + 6) and (gapTop - SEC_PAD) or (divY + secH / 2)
+			local bot = top - secH
 			local mid = (top + bot) / 2
 			d.plate:ClearAllPoints()
 			d.plate:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", L, top)
@@ -885,9 +1205,11 @@ local function UpdateTrackerXP()
 			d.bottom:ClearAllPoints()
 			d.bottom:SetPoint("LEFT", UIParent, "BOTTOMLEFT", L, bot)
 			d.bottom:SetPoint("RIGHT", UIParent, "BOTTOMLEFT", R, bot)
-			d.num:SetText(Num(pendingTotal) .. " XP")
+			d.num:SetText(Short(pendingTotal))
 			d.num:ClearAllPoints()
-			d.num:SetPoint("LEFT", UIParent, "BOTTOMLEFT", colLeft + 6, mid)
+			d.num:SetPoint("RIGHT", UIParent, "BOTTOMLEFT", colRight - 6, mid)
+			LikeTitle(d.text)
+			d.text:SetTextColor(unpack(ns.Look.GOLD))
 			d.text:ClearAllPoints()
 			d.text:SetPoint("LEFT", UIParent, "BOTTOMLEFT",
 				(titleX and titleX > colLeft) and titleX or colLeft + 80, mid)
@@ -903,6 +1225,11 @@ local function UpdateTrackerXP()
 		trackDimmed = dimNow
 	end
 	for i = n + 1, #trackLabels do trackLabels[i]:Hide() end
+	for k, s in ipairs(trackHolder and trackHolder.sections or {}) do
+		local on = sections[k] ~= nil and sections[k].shown == true
+		for _, part in pairs(s) do part:SetShown(on) end
+		if on and sections[k].first then s.edge:Hide() end
+	end
 	-- No labels (tracker hidden, option off): no column either.
 	if n == 0 and trackHolder then
 		for k = 1, 2 do if trackHolder["col" .. k] then trackHolder["col" .. k]:Hide() end end
@@ -913,11 +1240,11 @@ local function UpdateTrackerXP()
 		-- The line that sets the total apart from the list.
 		trackTotal.line = TrackHolder():CreateTexture(nil, "ARTWORK")
 		trackTotal.line:SetHeight(1)
-		trackTotal.line:SetColorTexture(1, 0.82, 0, 0.5)
+		trackTotal.line:SetColorTexture(unpack(ns.GRID))
 		-- A dark plate under the totals, like the tracker's header band,
 		-- so the numbers read over a bright world.
 		trackTotal.plate = TrackHolder():CreateTexture(nil, "BACKGROUND")
-		trackTotal.plate:SetColorTexture(0.08, 0.06, 0.03, 0.85)
+		trackTotal.plate:SetColorTexture(unpack(ns.HEAD_BG))
 	end
 	if n > 0 and lowest then
 		local left = (tracker:GetLeft() or 0) * (tracker:GetEffectiveScale() / UIParent:GetEffectiveScale()) + 30
@@ -936,11 +1263,11 @@ local function UpdateTrackerXP()
 		if colLeft and (total > 0 or pendingTotal > 0) then
 			local nums, names = {}, {}
 			if pendingTotal > 0 and not stripShown then   -- else in its own footer row
-				nums[#nums + 1] = "|cffffd100" .. Num(pendingTotal) .. " XP|r"
-				names[#names + 1] = "|cffffd100In progress|r"
+				nums[#nums + 1] = "|cffffcc63" .. Short(pendingTotal) .. "|r"
+				names[#names + 1] = "|cffffcc63In progress|r"
 			end
 			if total > 0 then
-				nums[#nums + 1] = "|cff66ff66" .. Num(total) .. " XP|r"
+				nums[#nums + 1] = "|cff66ff66" .. Short(total) .. "|r"
 				names[#names + 1] = "|cff66ff66Ready to turn in|r"
 			end
 			single = { table.concat(nums, "\n"), table.concat(names, "\n") }
@@ -950,15 +1277,24 @@ local function UpdateTrackerXP()
 			trackTotal.label:SetJustifyH("LEFT")
 		end
 		trackTotal.label:Hide()
+		trackTotal:SetSpacing(0)
+		local sumsH   -- how high the sums are
 		if single then
 			trackTotal:SetFontObject("GameFontNormalSmall")
 			lines[1] = single[1]
 			trackTotal:SetText(single[1])
 			trackTotal:ClearAllPoints()
-			trackTotal:SetJustifyH("LEFT")
-			trackTotal:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", colLeft + 6, lowest - 13)
+			trackTotal:SetJustifyH("RIGHT")
 			local lab = trackTotal.label
+			LikeTitle(lab)
 			lab:SetText(single[2])
+			-- The numbers are smaller: each in the middle of its name's row.
+			local _, small = trackTotal:GetFont()
+			local _, large = lab:GetFont()
+			local more = small and large and math.max(0, large - small) or 0
+			trackTotal:SetSpacing(more)
+			trackTotal:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", colRight - 6, lowest - 13 - more / 2)
+			sumsH = lab:GetStringHeight()
 			lab:ClearAllPoints()
 			lab:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT",
 				(titleX and titleX > colLeft) and titleX or colLeft + 80, lowest - 13)
@@ -966,8 +1302,9 @@ local function UpdateTrackerXP()
 		else
 			trackTotal:SetFontObject("GameFontNormal")
 			if total > 0 then lines[#lines + 1] = "Ready: |cff66ff66" .. Num(total) .. " XP|r" end
-			if pendingTotal > 0 then lines[#lines + 1] = "In progress: |cffffd100" .. Num(pendingTotal) .. " XP|r" end
+			if pendingTotal > 0 then lines[#lines + 1] = "In progress: |cffffcc63" .. Num(pendingTotal) .. " XP|r" end
 			trackTotal:SetText(table.concat(lines, "     "))   -- one row (user)
+			sumsH = trackTotal:GetStringHeight()
 			trackTotal:ClearAllPoints()
 		end
 		-- From the block's left edge (user: the empty left of the plate).
@@ -990,7 +1327,7 @@ local function UpdateTrackerXP()
 		if tr <= tl then tl, tr = left - 30, right + 20 end
 		plate:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", tl, lowest - 5)
 		plate:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMLEFT", tr,
-			lowest - 13 - (trackTotal:GetStringHeight() or 24) - 8)
+			lowest - 13 - (sumsH or 24) - 8)
 		plate:SetShown(#lines > 0)
 		-- An outer frame round the whole block (user), in the gold of the XP
 		-- column's edges: from the top of the list to the bottom of the plate,
@@ -1000,13 +1337,13 @@ local function UpdateTrackerXP()
 			edges = {}
 			for i = 1, 4 do
 				local e = TrackHolder():CreateTexture(nil, "BORDER")
-				e:SetColorTexture(0.6, 0.45, 0.15, 0.6)
+				e:SetColorTexture(unpack(ns.Look.RIM))
 				edges[i] = e
 			end
 			trackTotal.edges = edges
 		end
-		local fTop = (colItems and colItems[1]) and (colItems[1].top + 4) or (lowest - 5)
-		local fBot = (#lines > 0) and (lowest - 13 - (trackTotal:GetStringHeight() or 24) - 8) or (lowest - 5)
+		local fTop = listTop or (lowest - 5)
+		local fBot = (#lines > 0) and (lowest - 13 - (sumsH or 24) - 8) or (lowest - 5)
 		local sides = {
 			{ tl, fTop, tr, fTop - 1 }, { tl, fBot + 1, tr, fBot },   -- top, bottom
 			{ tl, fTop, tl + 1, fBot }, { tr - 1, fTop, tr, fBot },   -- left, right
@@ -1047,10 +1384,36 @@ local function UpdateTrackerXP()
 			end
 		end
 	end
-	PlaceGrip(custom and not isQuestie and tracker and tracker:IsVisible() and not DB.noTrackerXP, trackArea)
-	-- Ready quests a row down for the "In progress" row; once moved, all is
-	-- measured again (our labels follow the moved lines).
-	local want = stripWanted and readyBlocks or {}
+	-- None with the list folded: it lay over the header's plus.
+	PlaceGrip(custom and n > 0 and not isQuestie and tracker and tracker:IsVisible() and not DB.noTrackerXP,
+		-- In our block's own corner; the mouse area is the whole tracker.
+		trackArea and { trackArea[1], bandR or trackArea[2], trackArea[3], trackArea[4] })
+	-- The quests down for the sections' rows, the ready ones also for the "In
+	-- progress" row; once moved, all is measured again (our labels follow the
+	-- moved lines).
+	local want = {}
+	local k = tracker and tracker:GetEffectiveScale() / UIParent:GetEffectiveScale() or 1
+	if lift > 0 then want[lead] = -lift end
+	if quests[1] then
+		local more, down = 0, 0
+		for i, q in ipairs(quests) do
+			if stripWanted and q.done and i > 1 and not quests[i - 1].done then more = secH + SEC_ROOM end
+			down = (q.down + more) / k
+			if down > 0 then want[q.block] = down - lift end
+		end
+		-- What the game lists under the quests (achievements, recipes...).
+		local module, below = quests[#quests].block.parentModule, false
+		for _, m in ipairs(down > 0 and module and type(tracker.modules) == "table" and tracker.modules or {}) do
+			if below and m:IsShown() and (Try(m.GetContentsHeight, m) or 0) > 0 then
+				want[m] = down - lift
+				break
+			end
+			below = below or m == module
+		end
+	elseif stripWanted then
+		for b in pairs(readyBlocks) do want[b] = (secH + SEC_ROOM) / k - lift end
+	end
+	SectionRoom(room / k - lift)
 	if ShiftBlocks(want) and not reShift then
 		reShift = true
 		pcall(UpdateTrackerXP)
@@ -1060,8 +1423,8 @@ end
 
 -- ------------------------------------------------------------ tracker order
 -- The game's tracker lists the watched quests in the order they were
--- watched. Ours: quests not done first, lowest level (greenest) on top;
--- quests ready to hand in below, in the same order. A quest moves by being
+-- watched. Ours: quests not done first, by section, lowest level (greenest) on
+-- top; quests ready to hand in below, by level alone. A quest moves by being
 -- watched again (removed, then added back at the end, with its watch type).
 -- Never in combat. The game's watch list (GetQuestIDForQuestWatchIndex) is
 -- NOT in tracker order (a first version re-watched only from the first
@@ -1071,6 +1434,12 @@ end
 local SortTracker
 do
 local sortApplied = ""
+local fadeUntil, later = 0, false
+do
+	local ev = CreateFrame("Frame")
+	pcall(ev.RegisterEvent, ev, "QUEST_TURNED_IN")
+	ev:SetScript("OnEvent", function() fadeUntil = GetTime() + 1 end)
+end
 
 -- Quests taken off and put back are in the order they were put back, though
 -- they are the same ones: set the order again (LogSections.lua's ticks).
@@ -1090,19 +1459,35 @@ function SortTracker()
 	if not (QL and QL.GetNumQuestWatches and QL.GetQuestIDForQuestWatchIndex
 		and QL.AddQuestWatch and QL.RemoveQuestWatch) then return end
 	if InCombatLockdown and InCombatLockdown() then return end
+	-- A quest handed in fades out on the tracker, its place kept until then:
+	-- the order is set after that.
+	local left = fadeUntil - GetTime()
+	if left > 0 then
+		if not later then
+			later = true
+			C_Timer.After(left + 0.05, function()
+				later = false
+				pcall(SortTracker)
+			end)
+		end
+		return
+	end
 	local cur = Watches()
 	if #cur < 2 then
 		sortApplied = ""   -- the same quests put back later: in order again
 		return
 	end
-	local items = {}
+	-- The sections in the quest log's order (LogSections.lua), by level in each.
+	local items, kinds, rank = {}, ns.QuestSections and ns.QuestSections() or {}, {}
+	for i, kind in ipairs(ns.SectionOrder or {}) do rank[kind] = i end
 	for pos, id in ipairs(cur) do
 		local info = log[id]
 		items[pos] = { id = id, pos = pos, done = (info and info.complete) and true or false,
-			lvl = tonumber(info and info.level) or 0 }
+			lvl = tonumber(info and info.level) or 0, rank = rank[kinds[id] or "zone"] or 0 }
 	end
 	table.sort(items, function(a, b)
 		if a.done ~= b.done then return not a.done end
+		if not a.done and a.rank ~= b.rank then return a.rank < b.rank end
 		if a.lvl ~= b.lvl then return a.lvl < b.lvl end
 		return a.id < b.id
 	end)
@@ -1181,6 +1566,17 @@ do
 	ns.TrackerChanged = Soon
 	local hooked = false
 	local game = _G.ObjectiveTrackerFrame
+	-- The game puts every quest back in its own place each time it lays the
+	-- tracker out: down again for the sections' rows at once, before it is
+	-- drawn. The tracker's background is what it places last.
+	if game and hooksecurefunc and game.NineSlice then
+		hooksecurefunc(game.NineSlice, "SetPoint", function()
+			if running then return end
+			running = true
+			pcall(UpdateTrackerXP)
+			running = false
+		end)
+	end
 	if game and hooksecurefunc then
 		if type(game.MarkDirty) == "function" then
 			hooksecurefunc(game, "MarkDirty", Soon)
@@ -1188,6 +1584,72 @@ do
 		end
 		game:HookScript("OnShow", Soon)
 		game:HookScript("OnHide", Soon)
+	end
+	-- One error while the game lays its tracker out, and it never does again
+	-- until a reload: its "dirty" mark is taken off only at the end of a layout
+	-- that went through, and with the mark on no new one is asked for. A quest
+	-- handed in stayed as an empty place, a new one did not show (user,
+	-- 2026-12-27). Seen here by the mark still on well after the last start;
+	-- it is taken off and the tracker laid out anew, not in combat. The error
+	-- itself is said in chat (Errors.lua).
+	if hooked and type(game.UpdateTopPadding) == "function" then
+		local WAIT = 0.5
+		local started, marked = 0, nil   -- the last layout's start; the first mark after it
+		local checking, tries, tried, nudge = false, 0, 0, 1
+		local Check
+		local function CheckSoon(wait)
+			if checking then return end
+			checking = true
+			C_Timer.After(wait or WAIT, function()
+				checking = false
+				pcall(Check)
+			end)
+		end
+		-- The field gone with no trace of ours on it: the game's tracker reads
+		-- it, and what it does after would count as ours.
+		local function Clean(t, k)
+			t[k] = nil
+			if not issecurevariable then return end
+			for i = 42, 4000 do
+				if issecurevariable(t, k) then return end
+				if t[i] == nil then t[i] = nil end
+			end
+		end
+		function Check()
+			if not game.dirty then tries = 0 return end
+			local now = GetTime()
+			if now - started < WAIT * 0.8 or marked and now - marked < WAIT * 0.8 then
+				CheckSoon()   -- laid out a moment ago: marked again, or stuck
+				return
+			end
+			if InCombatLockdown and InCombatLockdown() then return end   -- after the fight, below
+			if now - tried > 30 then tries = 0 end
+			if tries >= 5 then return end   -- fails each time: not over and over
+			tries, tried = tries + 1, now
+			Clean(game, "dirty")
+			marked = nil
+			-- A new height, by a hair: the game marks the tracker itself.
+			local h = game:GetHeight()
+			if h and h > 0 then
+				nudge = -nudge
+				game:SetHeight(h + nudge * 0.1)
+			end
+			CheckSoon(tries * WAIT * 2)
+		end
+		hooksecurefunc(game, "MarkDirty", function()
+			marked = marked or GetTime()
+			CheckSoon()
+		end)
+		hooksecurefunc(game, "UpdateTopPadding", function()
+			started, marked = GetTime(), nil
+			CheckSoon()
+		end)
+		local ev = CreateFrame("Frame")
+		ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+		ev:SetScript("OnEvent", function()
+			tries = 0
+			CheckSoon()
+		end)
 	end
 	local questieHooked = false
 	local function HookQuestie()

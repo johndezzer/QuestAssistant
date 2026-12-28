@@ -192,6 +192,8 @@ local function PaintTabs()
 		end
 		ToBorder()
 	end
+	-- Professions Assistant's list over all of ours: its tab alone is lit
+	local drops = _G.RecipeAssistantMapPanel and _G.RecipeAssistantMapPanel:IsShown()
 	local shift = show and Shift(outside) or 0
 	local moved
 	for key, t in pairs(tabs) do
@@ -206,7 +208,7 @@ local function PaintTabs()
 			end
 		end
 		t:SetShown(show)
-		t:SetChecked((emptyZone and "log" or Tab()) == key)
+		t:SetChecked(not drops and (emptyZone and "log" or Tab()) == key)
 	end
 	-- Recipe Assistant's tab, the third in the row, goes with them
 	if moved and RecipeAssistant_PlaceMapTab then pcall(RecipeAssistant_PlaceMapTab) end
@@ -216,6 +218,7 @@ PaintTabsSoon = function()
 	pcall(PaintTabs)
 end
 
+QuestAssistant_PaintMapTabs = PaintTabs   -- Professions Assistant: its list came or went
 ns.PaintMapTabs = PaintTabs   -- LogSections.lua: the panel got wider or narrower
 
 local function Hide()
@@ -256,8 +259,16 @@ local function Place(p)
 	if right and right + w + 2 <= screenAtMap then
 		p:SetPoint("TOPLEFT", f, "TOPRIGHT", 2, 0)
 	else
-		p:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -60)
+		-- Professions Assistant's list, or its button, is in that corner
+		local at, corner, x, y
+		if RecipeAssistant_MapCorner then at, corner, x, y = RecipeAssistant_MapCorner() end
+		if at then p:SetPoint("TOPRIGHT", at, corner, x, y)
+		else p:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -60) end
 	end
+end
+-- Professions Assistant: its list came or went
+function QuestAssistant_PlaceMapList()
+	if list and list:IsShown() and not Panel() then Place(list) end
 end
 
 local questieAwaited   -- the list was asked for before Questie had loaded

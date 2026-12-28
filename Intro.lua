@@ -13,7 +13,7 @@ local PAD = 6                         -- room around the lit part
 local CARD_W = 350
 local WIDE_W = 540                    -- a card with a picture
 local SCENE_H = 150                   -- the welcome picture's height
-local LINE = { 0.6, 0.45, 0.15, 0.9 }
+local LINE = ns.HEAD_LINE   -- as the windows' (Look.lua)
 
 local tour                            -- the overlay and its parts, made on first use
 local cur                             -- the step shown (nil: no tour)
@@ -500,27 +500,20 @@ local function MakeTour()
 	arrow:SetVertexColor(1, 0.82, 0)
 	tour.arrow = arrow
 
-	local card = CreateFrame("Frame", nil, tour, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	local card = CreateFrame("Frame", nil, tour)
 	card:SetWidth(CARD_W)
 	card:SetFrameLevel(tour:GetFrameLevel() + 10)
 	card:EnableMouse(true)
-	if card.SetBackdrop then
-		card:SetBackdrop({
-			bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-			edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-			tile = true, tileSize = 16, edgeSize = 12,
-			insets = { left = 3, right = 3, top = 3, bottom = 3 },
-		})
-		card:SetBackdropColor(0, 0, 0, 0.92)
-		card:SetBackdropBorderColor(0.6, 0.5, 0.3, 1)
-	end
+	ns.Box(card)
 	local head = card:CreateTexture(nil, "BORDER")
 	head:SetPoint("TOPLEFT", 4, -4)
 	head:SetPoint("TOPRIGHT", -4, -4)
 	head:SetHeight(20)
-	head:SetColorTexture(0.45, 0.32, 0.08, 0.85)
+	head:SetColorTexture(unpack(ns.HEAD_BG))
 	card.title = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	ns.Look.Big(card.title)
 	card.title:SetPoint("LEFT", head, "LEFT", 8, 0)
+	card.title:SetTextColor(unpack(ns.Look.GOLD))
 	card.count = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	card.count:SetPoint("RIGHT", head, "RIGHT", -8, 0)
 	card.count:SetTextColor(0.9, 0.8, 0.5)
@@ -574,9 +567,7 @@ local function MakeTour()
 	line:SetColorTexture(unpack(LINE))
 	line:SetHeight(1)
 	local function Btn(text, onClick)
-		local b = CreateFrame("Button", nil, card, "UIPanelButtonTemplate")
-		b:SetSize(70, 22)
-		b:SetText(text)
+		local b = ns.Look.Button(card, 70, 22, text)
 		b:SetScript("OnClick", onClick)
 		return b
 	end

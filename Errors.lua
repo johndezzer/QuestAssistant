@@ -3,7 +3,7 @@
 -- load was invisible (user: the minimap icon just vanished). Kept in QuestAssistantDB.lastErrors.
 local _, ns = ...
 if ns.off then return end -- the old addon is on (Guard.lua)
-local errors = {}
+local errors, looked = {}, {}
 local prev = geterrorhandler and geterrorhandler()
 
 local function Say(s)
@@ -16,6 +16,17 @@ if seterrorhandler then
 		-- Our other local addons too (Spoken_Order's "+" vanished with no sign why).
 		local ours = s:find("QuestAssistant", 1, true) or s:find("Spoken_Order", 1, true)
 			or s:find("Spoken_ukUA_LoreForever", 1, true) or s:find("LoreCard_ukUA", 1, true)
+		-- The game's quest tracker: an error in it stops it until a reload
+		-- (Tracker.lua starts it again), and names nobody (user, 2026-12-27).
+		if not ours and s:find("ObjectiveTracker", 1, true) then ours = true end
+		if not ours and debugstack and not looked[s] then
+			looked[s] = true
+			local ok, stack = pcall(debugstack, 2)
+			if ok and type(stack) == "string" and stack:find("Blizzard_ObjectiveTracker", 1, true) then
+				ours = true
+				s = s .. " (quest tracker)"
+			end
+		end
 		if ours and not errors[s] then
 			errors[s] = true
 			errors[#errors + 1] = s

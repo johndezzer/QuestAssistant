@@ -1,181 +1,125 @@
--- One look for this addon's windows and tables (user, 2026-12-08: "the
--- background you gave the auction house"): the look of the auction house's
--- own lists.
---  * The rock its frame has (PortraitFrameTemplate's background), darkened
---    to the colour under its lists, measured off a screenshot: they average
---    25 23 21, the plain rock 53 48 43.
---  * On an opaque base: nameplates behind showed through the rows.
---  * The game's inset border, its textures put on the frame itself
---    (NineSliceUtil), so they stay under the frame's own text and bands.
---    Without NineSliceUtil: a grey 1 px frame instead.
--- Textures only, no backdrop: a frame given this look gets no SetBackdrop.
+-- One look for this addon's windows and tables (user, 2026-12-28), the same as
+-- in John Dezzer's other addons: a deep blue ground in a double frame of
+-- bronze and gold, gold names, every line inside of one quiet colour. The colours and the
+-- frame are the options' (Look in Options.lua); here what the windows need over
+-- that. Only the game's own pictures, no backdrops.
 local _, ns = ...
 if ns.off then return end -- the old addon is on (Guard.lua)
 -- Run once the saved settings are read, not at all while turned off (Guard.lua).
 ns.Run(function()
+local Look = ns.Look
 
-local ROCK = "Interface\\FrameGeneral\\UI-Background-Rock"
-local TINT = { 0.47, 0.48, 0.49 }
+-- The tables: thin lines, all of one colour (user, 2026-12-28), the head's band, every
+-- other row's shade, the row under the mouse.
+ns.LINE = { 0.12, 0.22, 0.25, 0.8 }     -- as Damage Assistant's
+ns.COL_LINE = ns.LINE                   -- between a quest list's columns
+ns.GRID = ns.LINE                       -- the tracker and the map's side panel
+ns.HEAD_LINE = ns.LINE                  -- under a head
+ns.HEAD_BG = { 0.060, 0.125, 0.160, 1 }
+ns.STRIPE = { 0.5, 0.8, 0.9, 0.045 }
+ns.SEE_THROUGH = { 0.020, 0.071, 0.098, 0.65 }   -- the tracker's ground: it lies on the world
+local MID = Look.MID   -- a quieter frame: tabs, fields
+ns.MID = MID
 
--- A grey 1 px frame: without NineSliceUtil.
-local function Edges(f)
-	local function Edge(a, b, w, h)
-		local t = f:CreateTexture(nil, "BORDER")
-		t:SetColorTexture(0.45, 0.45, 0.45, 0.9)
-		t:SetPoint(a)
-		t:SetPoint(b)
-		if w then t:SetWidth(w) else t:SetHeight(h) end
-	end
-	Edge("TOPLEFT", "TOPRIGHT", nil, 1)
-	Edge("BOTTOMLEFT", "BOTTOMRIGHT", nil, 1)
-	Edge("TOPLEFT", "BOTTOMLEFT", 1, nil)
-	Edge("TOPRIGHT", "BOTTOMRIGHT", 1, nil)
-end
-
--- rockFile: the rock as the auction house has it, when known.
-function ns.AHLook(f, rockFile)
+-- The dark ground and the double frame, a little see-through as all our windows
+-- (user, 2026-12-28: as Damage's); solid: not at all, the lists beside the map.
+function ns.Box(f, solid)
 	local base = f:CreateTexture(nil, "BACKGROUND", nil, -8)
-	base:SetAllPoints()
-	base:SetColorTexture(0, 0, 0, 1)
-	local rock = f:CreateTexture(nil, "BACKGROUND", nil, -7)
-	rock:SetPoint("TOPLEFT", 2, -2)
-	rock:SetPoint("BOTTOMRIGHT", -2, 2)
-	rock:SetTexture(rockFile or ROCK, "REPEAT", "REPEAT")
-	rock:SetHorizTile(true)
-	rock:SetVertTile(true)
-	rock:SetVertexColor(TINT[1], TINT[2], TINT[3])
-	f.ahLookBg = rock
-	if NineSliceUtil and NineSliceUtil.ApplyLayoutByName then
-		local ok = pcall(NineSliceUtil.ApplyLayoutByName, f, "InsetFrameTemplate")
-		if ok then return end
-	end
-	Edges(f)
+	base:SetAllPoints(f)
+	Look.Paint(base, Look.GROUND, solid and 1 or Look.GLASS)
+	return Look.Edge(f, 0, Look.BRONZE), Look.Edge(f, 3, Look.RIM)
 end
 
--- A window frame as the auction house's own (user, 2026-12-08: "headers and
--- frames like Blizzard's"): the game's metal border with its title bar
--- (DefaultPanelTemplate's ButtonFrameTemplateNoPortrait layout), the plain
--- rock inside, the title centred in the bar. Content goes in an inset:
--- ns.AHInset. Built by hand: only the layout and the atlases are shared.
-ns.SHELL_L, ns.SHELL_R, ns.SHELL_T, ns.SHELL_B = 8, 4, 24, 5
-function ns.AHShell(parent, title, rockFile)
-	local f = CreateFrame("Frame", nil, parent)
-	local bg = f:CreateTexture(nil, "BACKGROUND", nil, -6)
-	bg:SetPoint("TOPLEFT", 6, -21)
-	bg:SetPoint("BOTTOMRIGHT", -2, 2)
-	bg:SetTexture(rockFile or ROCK, "REPEAT", "REPEAT")
-	bg:SetHorizTile(true)
-	bg:SetVertTile(true)
-	local streaks = f:CreateTexture(nil, "BACKGROUND", nil, -5)
-	if pcall(streaks.SetAtlas, streaks, "_UI-Frame-TopTileStreaks", true) then
-		streaks:SetPoint("TOPLEFT", 6, -21)
-		streaks:SetPoint("TOPRIGHT", -2, -21)
-		streaks:SetHorizTile(true)
-	end
-	-- Above the content, as Blizzard's: the corners' metal overlaps it.
-	local border = CreateFrame("Frame", nil, f)
-	border:SetAllPoints()
-	border:SetFrameLevel(f:GetFrameLevel() + 20)
-	f.NineSlice = border
-	local ok = NineSliceUtil and NineSliceUtil.ApplyLayoutByName
-		and pcall(NineSliceUtil.ApplyLayoutByName, border, "ButtonFrameTemplateNoPortrait")
-	if not ok then
-		bg:SetPoint("TOPLEFT", 2, -2)
-		Edges(border)
-	end
-	f.title = border:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	f.title:SetPoint("TOPLEFT", 30, -6)
-	f.title:SetPoint("TOPRIGHT", -24, -6)
-	f.title:SetWordWrap(false)
-	f.title:SetText(title or "")
-	return f
+-- A window with its name in a bar on top, a thin line under it; gives the
+-- name's text. The content starts under ns.BAR.
+ns.BAR = 27
+function ns.Titled(f, text)
+	ns.Box(f)
+	local line = f:CreateTexture(nil, "BORDER")
+	line:SetColorTexture(unpack(ns.HEAD_LINE))
+	line:SetHeight(1)
+	line:SetPoint("TOPLEFT", 4, 1 - ns.BAR)
+	line:SetPoint("TOPRIGHT", -4, 1 - ns.BAR)
+	local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+	title:SetPoint("LEFT", f, "TOPLEFT", 12, -15)
+	title:SetJustifyH("LEFT")
+	title:SetWordWrap(false)
+	title:SetTextColor(unpack(Look.GOLD))
+	Look.Font(title)
+	title:SetText(text or "")
+	return title
 end
 
--- Frame f inside shell, where the game puts its lists.
-function ns.AHInset(f, shell, rockFile)
-	f:SetPoint("TOPLEFT", shell, "TOPLEFT", ns.SHELL_L, -ns.SHELL_T)
-	f:SetPoint("BOTTOMRIGHT", shell, "BOTTOMRIGHT", -ns.SHELL_R, ns.SHELL_B)
-	ns.AHLook(f, rockFile)
+-- The same with a round icon and a large name, as Damage Assistant's window
+-- (user, 2026-12-28: the map's lists were heavier than it): no bar, no line.
+-- The content starts under ns.HEAD_ROOM.
+ns.HEAD_ROOM = 46
+function ns.Headed(f, icon)
+	ns.Box(f, true)
+	Look.Icon(f, icon):SetPoint("CENTER", f, "TOPLEFT", 28, -23)
+	local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+	title:SetPoint("LEFT", f, "TOPLEFT", 53, -23)
+	title:SetJustifyH("LEFT")
+	title:SetWordWrap(false)
+	title:SetTextColor(unpack(Look.GOLD))
+	Look.Font(title)
+	return title
 end
 
--- The quest windows (user, 2026-12-08, a try: "background and window bar as
--- Blizzard's, colour and picture"), taken from the game's own files, not
--- measured: the quest log's background picture (QuestMapFrame.xml,
--- QuestScrollFrame's "QuestLog-main-background"), and the metal window
--- frame with its title bar (ButtonFrameTemplateNoPortrait, as on the
--- auction house panels), both on the frame itself. The title bar is the
--- top ns.QUEST_BAR pixels: the window's title and buttons go there.
--- Without the picture: the darkened rock; without NineSliceUtil: grey edges.
-ns.QUEST_BAR = 21
-local QUEST_BG = "QuestLog-main-background"
--- The quest log's background picture on a texture; without the atlas, the
--- tinted rock. Also the bags' background (BagValue).
-function ns.QuestBgTexture(bg)
-	local has = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(QUEST_BG)
-	if not (has and pcall(bg.SetAtlas, bg, QUEST_BG, false)) then
-		bg:SetTexture(ROCK, "REPEAT", "REPEAT")
-		bg:SetHorizTile(true)
-		bg:SetVertTile(true)
-		bg:SetVertexColor(TINT[1], TINT[2], TINT[3])
+-- The close button. Not HideUIPanel (blocked in combat): hides directly.
+function ns.Close(f, size, x, y)
+	local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+	close:SetSize(size or 20, size or 20)
+	close:SetPoint("TOPRIGHT", x or -5, y or -5)
+	Look.Close(close, (size or 20) > 20 and 3 or 2)
+	close:SetScript("OnClick", function() f:Hide() end)
+	return close
+end
+
+-- A row or a head under the mouse.
+function ns.Hover(b) Look.Hover(b) end
+
+-- A dark field in a thin frame in place of the game's; quiet: a line under it.
+function ns.Field(edit, quiet)
+	for _, side in ipairs({ "Left", "Middle", "Right" }) do
+		if type(edit[side]) == "table" then edit[side]:SetAlpha(0) end
+	end
+	if quiet then
+		local line = edit:CreateTexture(nil, "BACKGROUND")
+		line:SetHeight(1)
+		line:SetPoint("BOTTOMLEFT", -5, 0)
+		line:SetPoint("BOTTOMRIGHT")
+		line:SetColorTexture(unpack(ns.LINE))
+		return
+	end
+	for i, c in ipairs({ MID, Look.WELL }) do   -- the frame's colour, the dark over it
+		local t = edit:CreateTexture(nil, "BACKGROUND", nil, i - 9)
+		t:SetPoint("TOPLEFT", i - 6, 1 - i)
+		t:SetPoint("BOTTOMRIGHT", 1 - i, i - 1)
+		t:SetColorTexture(c[1], c[2], c[3], 1)
 	end
 end
 
--- One flat colour behind the quest windows' content (user, 2026-12-12: "the
--- plain background" of Questie's Journey, not the quest log's picture): the
--- colour Questie gives its windows on Forever.
-ns.PLAIN_BG = { 30 / 255, 23 / 255, 18 / 255 }
-
-function ns.QuestLook(f)
-	local base = f:CreateTexture(nil, "BACKGROUND", nil, -8)
-	base:SetPoint("TOPLEFT", 4, -ns.QUEST_BAR)
-	base:SetPoint("BOTTOMRIGHT", -2, 2)
-	base:SetColorTexture(0, 0, 0, 1)
-	local bg = f:CreateTexture(nil, "BACKGROUND", nil, -7)
-	bg:SetPoint("TOPLEFT", 6, -ns.QUEST_BAR)
-	bg:SetPoint("BOTTOMRIGHT", -2, 2)
-	bg:SetColorTexture(ns.PLAIN_BG[1], ns.PLAIN_BG[2], ns.PLAIN_BG[3], 1)
-	f.questLookBg = bg
-	local ok = NineSliceUtil and NineSliceUtil.ApplyLayoutByName
-		and pcall(NineSliceUtil.ApplyLayoutByName, f, "ButtonFrameTemplateNoPortrait")
-	if not ok then Edges(f) end
-end
-
--- The least height a window with the game's frame (QuestLook) may have: its
--- top and bottom corners. Lower, the side edges between them turn inside out
--- and stick out above and below as "horns" (user, 2026-12-12: a zone with
--- one quest).
-function ns.LookMinHeight(f)
-	local t, b = f.TopLeftCorner, f.BottomLeftCorner
-	return math.ceil(((t and t:GetHeight()) or 0) + ((b and b:GetHeight()) or 0))
-end
-
--- The main window as Questie's Journey (user, 2026-12-12): the game's window
--- with a round portrait in the top left corner (PortraitFrameTemplate), the
--- addon's icon in it, the plain colour inside. Returns the frame, or nil
--- when this client has no such template (the caller then uses QuestLook).
-ns.PORTRAIT_W = 54 -- the title bar's room taken by the portrait, from the left
-function ns.PortraitWindow(name, parent, icon)
-	local ok, f = pcall(CreateFrame, "Frame", name, parent, "PortraitFrameTemplate")
-	if not (ok and f and f.NineSlice) then return nil end
-	if f.Bg then f.Bg:SetColorTexture(ns.PLAIN_BG[1], ns.PLAIN_BG[2], ns.PLAIN_BG[3], 0.97) end
-	if f.SetTitle then pcall(f.SetTitle, f, "") end
-	local portrait = (f.PortraitContainer and f.PortraitContainer.portrait) or f.portrait
-	local round = f.SetPortraitToAsset and pcall(f.SetPortraitToAsset, f, icon)
-	if not round and portrait then
-		if SetPortraitToTexture then
-			round = pcall(SetPortraitToTexture, portrait, icon)
-		end
-		if not round then
-			portrait:SetTexture(icon)
-			if portrait.AddMaskTexture and f.CreateMaskTexture then
-				local mask = f:CreateMaskTexture()
-				mask:SetAllPoints(portrait)
-				mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-				portrait:AddMaskTexture(mask)
-			end
-		end
+-- A tab: a button, the chosen one lighter, with a gold edge and gold words (b:SetOn).
+function ns.Tab(parent, w, h, text)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(w, h)
+	local bg = b:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints(b)
+	bg:SetColorTexture(unpack(Look.BUTTON))
+	local Edge = Look.Edge(b, 0, MID)
+	Look.Hover(b, 0.15)
+	b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	b.text:SetPoint("CENTER")
+	Look.Big(b.text)
+	Look.Font(b.text)
+	b.text:SetText(text)
+	function b.SetOn(_, on)
+		b.text:SetTextColor(unpack(on and Look.GOLD or Look.WHITE))
+		bg:SetColorTexture(unpack(on and Look.PICKED or Look.BUTTON))
+		Edge(on and Look.GOLD or MID)
 	end
-	return f
+	return b
 end
 
 end)

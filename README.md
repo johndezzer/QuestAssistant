@@ -87,10 +87,11 @@ quests in your log are handed in, or which of them are worth finishing.
   and rested XP, each in its own colour. Always there.
   Right-click it for XP by level, by zone and all time; left-click for the
   Experience window.
-- **Quest tracker.** Each quest's XP stands beside it, with totals at the
+- **Quest tracker.** Each quest's XP stands beside it (1.4k XP for 1,350), with totals at the
   bottom; an option shows them only under the mouse. Unfinished quests come
-  first, lowest level on top; ready ones go below a green line, dimmed. The
-  elite and dungeon signs are here too.
+  first, by section as in the quest log (zones, dungeons, your class,
+  professions), lowest level on top; ready ones go below a green line,
+  dimmed.
 - **Mob tooltips.** Hover a mob your quest needs: how many you've killed
   and how many are left, with the XP of each. Other mobs show your
   all-time kills, the XP, and drop rates from your own kills. In a group

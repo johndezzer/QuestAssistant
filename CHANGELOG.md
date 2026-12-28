@@ -2,6 +2,15 @@
 
 ## 0.6.0
 
+- Options: a new look: a round icon by the name, a deep blue ground, bronze frames, a thin line under the name, white words on the buttons and small square ticks.
+- The windows let a little of the world through, as Damage Assistant's.
+- All windows: the same new look: a deep blue ground in a double frame of bronze and gold, gold names, thin lines of one quiet colour inside, small square ticks and close buttons. Zones and Dungeons are buttons over the table now, not tabs under it, and the window keeps one width on both and however it is sorted.
+- The map's side panel: the quest log stands on the same ground in the same frame as the zone's quests on the next tab, its names in the same sizes and colours.
+- The map's side panel is solid, nothing of the world shows through it, its tables in thin quiet lines; the zone's quests have a round icon, the zone's name large, a thin progress line with its numbers over it, side columns named once, in gold, one size of letters with the quest log's and quieter ticks.
+- The quest log no longer fades with the map while you walk.
+- A zone's quests, on the map and in the zones window: one group open at a time (Quests, Not yet, Low level, Hidden), a click on another opens that one instead.
+- The tracker in the same look: a thin gold frame as the windows', gold names on dark blue bands with thin quiet lines, on a darker, still see-through ground.
+- The Experience window: the zones and the levels show ten rows each, with a scroll bar of their own, so both are in sight. The zone you are in stands on top, then those with the most XP.
 - The quest log's headers stand in sections: zones, dungeons, your class, professions, each with its number of tracked quests and, as each header, the XP of those ready to turn in, green; each quest ready to turn in shows its own in the same column, next to a narrow one with the elite dragon and the dungeon eye in place of "(Elite)" and "(Dungeon)", with thin lines around quests and columns, through the zones' own rows too. A section's number of tracked quests stands in a circle right of its plus. The panel is as much wider as these columns need. Click a section to fold it; the choice is kept.
 - The quest log: the levels of your quests in each zone, dungeon, class and profession, lowest to highest, stand between its name and its XP, over the quests' dragon and eye, in brackets and coloured by how hard they are at your level, as on the map; each section is sorted by them, the lowest first.
 - The quest log's sums count the tracked quests only, as the tracker does.
@@ -10,10 +19,17 @@
 - The tracker's "In progress" row no longer lies over the quests during a fight: the ready quests move down for it in combat too.
 - The XP on the tracker is always there by default; "Only under the mouse" in the options is off until you tick it.
 - The tracker's order is set again when all quests were taken off it and the same ones put back.
+- Quest page: the quests under "Required" open on a click, with who gives each and where under it (the star: the map and the arrow, as in "Where"); on top the way back to the quest you came from.
+- The tracker: the quests in progress stand in the quest log's sections, zones, dungeons, your class, professions, each under a row with its sign and name, lowest level first; those ready to turn in stay below.
+- The tracker: no header row ("XP", "Quests") over the list any more; the minus stands at the end of the first section's row. Folded, the header is there, on a see-through plate with the list's edge. The list stands higher, in the empty place over it, so more quests fit below.
+- The tracker's resize grip is hidden while the list is folded, it lay over the plus: a click there left one quest of the list. A click alone, with no drag, sets no height any more.
+- The tracker: the XP numbers and their sums stand along the right edge of their column, without the skulls and eyes before them.
+- The tracker: a quest handed in no longer leaves an empty place until a reload when the game's own tracker gets stuck; it is started again by itself, out of combat.
 - The quest lists' columns have names: "Chain step" over "3 / 5" and "Status" over the quests you have, now marked "Active" (was "taken"), in a zone's quest list, the zone hover and the chain panel. The zone table's "Taken" column is "Active" too.
 - The quest chain window lies over the world map's side tabs, not under them.
 - The game's own XP bar stays as it is, its colour, height and marks; ours are only the dashed lines and the numbers on it, always there, not just under the mouse.
 - The XP bar's table (right-click) stays open until a click elsewhere, not just while the mouse is on the bar; its "all zones and levels" line opens the Experience window.
+- XP bar: the level-up sign at its right end is twice as big, and the numbers no longer run under it.
 - XP bar: rested XP is a blue dashed line along the top edge, with its number; the green of ready quests used to hide it.
 - The Experience window has a Total column, mobs and quests together: the zones are sorted by it.
 - The Experience window and the XP bar's tooltip no longer list the bar's colours.

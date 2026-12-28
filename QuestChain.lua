@@ -469,18 +469,18 @@ local function Row(i)
 	-- The current quest: the tracker's "In progress" strip (user): dark plate,
 	-- gold lines above and below, gold text.
 	r.top = r:CreateTexture(nil, "BORDER")
-	r.top:SetColorTexture(1, 0.82, 0, 0.5)
+	r.top:SetColorTexture(unpack(ns.HEAD_LINE))
 	r.top:SetHeight(1)
 	r.top:SetPoint("TOPLEFT")
 	r.top:SetPoint("TOPRIGHT")
 	r.bottom = r:CreateTexture(nil, "BORDER")
-	r.bottom:SetColorTexture(1, 0.82, 0, 0.5)
+	r.bottom:SetColorTexture(unpack(ns.HEAD_LINE))
 	r.bottom:SetHeight(1)
 	r.bottom:SetPoint("BOTTOMLEFT")
 	r.bottom:SetPoint("BOTTOMRIGHT")
 	-- The zone table's lines and stripes (ZoneQuests.lua), as tall rows (user).
 	if ns.RowGrid then ns.RowGrid(r) end
-	r:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+	ns.Hover(r)
 	r.step = r:CreateFontString(nil, "OVERLAY", "GameFontDisable")
 	r.step:SetPoint("LEFT", 0, 0)
 	r.step:SetWidth(20)
@@ -501,7 +501,7 @@ local function Row(i)
 	r.log:SetJustifyH("CENTER")
 	r.log:SetTextColor(0.75, 0.75, 0.75)
 	r.div = r:CreateTexture(nil, "BORDER")
-	r.div:SetColorTexture(0.6, 0.45, 0.15, 0.45) -- the zone table's lines
+	r.div:SetColorTexture(unpack(ns.COL_LINE))
 	r.div:SetWidth(1)
 	r.div:Hide()
 	r.text:SetJustifyH("LEFT")
@@ -555,7 +555,7 @@ end
 
 local function MakePanel(name)
 	name = name or "QuestKillXPChain"
-	panel = CreateFrame("Frame", name, UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	panel = CreateFrame("Frame", name, UIParent)
 	panel:SetFrameStrata("FULLSCREEN_DIALOG")   -- above the world map too (its quest list: MapZones.lua)
 	-- Over the map's side tabs (MapZones.lua, RecipeAssistantMapTab), in the
 	-- same strata at their own low level; Raise() alone left them on top
@@ -564,14 +564,9 @@ local function MakePanel(name)
 	panel:SetClampedToScreen(true)
 	panel:SetWidth(PANEL_W)
 	panel:EnableMouse(true)
-	-- The game's window frame and quest log background (Look.lua; user,
-	-- 2026-12-08, a try): the quest's name in its title bar.
-	ns.QuestLook(panel)
-	panel.title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	panel.title:SetPoint("TOPLEFT", 14, -5)
-	panel.title:SetWidth(PANEL_W - 20)
-	panel.title:SetJustifyH("LEFT")
-	panel.title:SetWordWrap(false)
+	-- The quest's name in the bar on top (Look.lua).
+	panel.title = ns.Titled(panel)
+	panel.title:SetWidth(PANEL_W - 24)
 	panel.infoMark = panel:CreateTexture(nil, "ARTWORK")
 	panel.infoMark:SetSize(13, 13)
 	panel.info = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -582,7 +577,7 @@ local function MakePanel(name)
 	-- bar (user, 2026-12-12).
 	panel.stepText = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	panel.stepText:SetTextColor(0.5, 0.8, 1)
-	panel.stepText:SetPoint("TOPRIGHT", -12, -5)
+	panel.stepText:SetPoint("RIGHT", panel, "TOPRIGHT", -12, -15)
 	panel.hint = panel:CreateFontString(nil, "OVERLAY", "GameFontDisable")
 	panel.hint:SetPoint("BOTTOMLEFT", 10, 8)
 	panel.hint:SetText("Click a quest: description, rewards")
@@ -616,7 +611,7 @@ local function Fill(q, inDungeonList, name)
 	if not rows then return false end
 	if not panel then MakePanel(name) end
 	panel.title:SetText(Field(qdb, q, "name") or ("Quest " .. q))
-	local y = 10 + 16
+	local y = ns.BAR + 4
 	if area or lead then
 		SetMark(panel.infoMark, area and "dungeon" or "leads")
 		panel.infoMark:ClearAllPoints()
@@ -657,7 +652,7 @@ local function Fill(q, inDungeonList, name)
 		r.top:SetShown(i == cur)
 		r.bottom:SetShown(i == cur)
 		if i == cur then
-			r.band:SetColorTexture(0.08, 0.06, 0.03, 0.85)
+			r.band:SetColorTexture(unpack(ns.HEAD_BG))
 			r.band:Show()
 		elseif done then
 			r.band:SetColorTexture(0.3, 1, 0.3, 0.14)
@@ -698,7 +693,7 @@ local function Fill(q, inDungeonList, name)
 	local edge = fits and 16 or 36
 	local W = textX + textW + reserve + edge
 	local stepW = panel.stepText:IsShown() and (TextW(panel.stepText) + 12) or 0
-	W = math.max(W, 14 + TextW(panel.title) + 10 + stepW, TextW(panel.hint) + 20)
+	W = math.max(W, 12 + TextW(panel.title) + 12 + stepW, TextW(panel.hint) + 20)
 	if panel.info:IsShown() then W = math.max(W, 26 + TextW(panel.info) + 12) end
 	W = math.min(math.ceil(W), PANEL_W_MAX)
 	for i = 1, n do
@@ -718,7 +713,7 @@ local function Fill(q, inDungeonList, name)
 		end
 	end
 	panel:SetWidth(W)
-	panel.title:SetWidth(W - 20 - stepW)
+	panel.title:SetWidth(W - 24 - stepW)
 	panel.info:SetWidth(W - 38)
 	local bar = panel.scroll.ScrollBar or _G[panel:GetName() .. "ScrollScrollBar"]
 	if bar then bar:SetShown(not fits) end
@@ -738,7 +733,7 @@ local function Fill(q, inDungeonList, name)
 	panel.content:SetSize(W - edge, math.max(10, n * ROW_H))
 	local maxScroll = math.max(0, (n - MAX_ROWS) * ROW_H)
 	panel.scroll:SetVerticalScroll(fits and 0 or math.min(maxScroll, math.max(0, (cur - MAX_ROWS / 2) * ROW_H)))
-	panel:SetHeight(math.max(y + 2 + shown * ROW_H + 8 + 18, ns.LookMinHeight and ns.LookMinHeight(panel) or 0))
+	panel:SetHeight(y + 2 + shown * ROW_H + 8 + 18)
 	return true
 end
 
@@ -784,13 +779,6 @@ function ns.MarkIcon(kind, size)
 	local t = MarkText(kind)
 	if size then t = t:gsub(":1[23]:1[23]:", ":" .. size .. ":" .. size .. ":", 1) end
 	return t
-end
-
--- The two marks as text for a tooltip line, blanks of the same width for
--- none, so the names stay in line.
-function ns.QuestMark(q, inDungeonList)
-	local elite, dungeon = ns.QuestMarks(q, inDungeonList)
-	return MarkText(elite and "elite" or nil) .. MarkText(dungeon) .. " "
 end
 
 -- The marks on a quest line's two textures.

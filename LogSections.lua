@@ -15,10 +15,10 @@ ns.Run(function()
 local _, CLASS = UnitClass("player")
 local ORDER = { "zone", "dungeon", "class", "prof" }
 local LOOK = {
-	zone = { name = "Zones", icon = "Interface\\Icons\\INV_Misc_Map_01", r = 0.88, g = 0.72, b = 0.38 },
-	dungeon = { name = "Dungeons", icon = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01", r = 0.44, g = 0.69, b = 0.94 },
-	class = { name = "Class", icon = "Interface\\Icons\\ClassIcon_" .. (CLASS or "Warrior"), r = 0.66, g = 0.61, b = 0.94 },
-	prof = { name = "Professions", icon = "Interface\\Icons\\Trade_BlackSmithing", r = 0.56, g = 0.81, b = 0.42 },
+	zone = { name = "Zones", icon = "Interface\\Icons\\INV_Misc_Map_01" },
+	dungeon = { name = "Dungeons", icon = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01" },
+	class = { name = "Class", icon = "Interface\\Icons\\ClassIcon_" .. (CLASS or "Warrior") },
+	prof = { name = "Professions", icon = "Interface\\Icons\\Trade_BlackSmithing" },
 }
 local LINE_H = 24                        -- a section's line
 local BADGE = 24                         -- right of the list's rows: a section's number of tracked quests, in a circle
@@ -155,8 +155,21 @@ local function ReadHeaders()
 	return heads
 end
 
+-- For the tracker (Tracker.lua): each quest of the log -> its section, as here;
+-- how a section looks; their order.
+function ns.QuestSections()
+	local out = {}
+	if not (C_QuestLog and C_QuestLog.GetInfo) then return out end
+	for _, h in pairs(ReadHeaders()) do
+		for _, q in ipairs(h.quests) do out[q] = h.kind end
+	end
+	return out
+end
+ns.SectionLook, ns.SectionOrder = LOOK, ORDER
+
 -- ------------------------------------------------------------ the sections' lines
 local clip            -- UIParent's, over the list and cut to it
+local rim             -- UIParent's too: the tab's frame, over the rows that scroll under it
 local lines = {}      -- by section: its line
 local ticks = {}      -- a header's tick each: all its quests on the tracker
 local Refresh
@@ -196,43 +209,45 @@ local function Line(kind)
 	l.y = 0
 	local icon = l:CreateTexture(nil, "ARTWORK")
 	icon:SetSize(16, 16)
-	icon:SetPoint("LEFT", 4, 0)
+	icon:SetPoint("LEFT", 10, 0)
 	icon:SetTexture(look.icon)
 	icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-	local name = l:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+	-- a gold name over a thin line, no band, as the zone's quests on the
+	-- next tab (user, 2026-12-28: one look on all the map's tabs, a light one)
+	local gold = ns.Look.GOLD
+	local name = l:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+	ns.Look.Big(name)
 	name:SetPoint("LEFT", icon, "RIGHT", 6, 0)
-	local file, size, flags = name:GetFont()
-	if file and size then name:SetFont(file, size + 2, flags) end   -- 2 over the game's large (user)
 	name:SetText(look.name)
-	name:SetTextColor(look.r, look.g, look.b)
+	name:SetTextColor(unpack(gold))
 	-- How many of its quests are tracked, in a circle right of the plus
 	-- (user, 2026-12-24, 2026-12-25).
 	local DISC = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 	local ring = l:CreateTexture(nil, "BORDER")
 	ring:SetTexture(DISC)
-	ring:SetVertexColor(look.r, look.g, look.b)
+	ring:SetVertexColor(unpack(ns.Look.BRONZE))
 	ring:SetSize(20, 20)
 	ring:SetPoint("CENTER", l, "RIGHT", -BADGE / 2 + 1, 0)
 	local disc = l:CreateTexture(nil, "ARTWORK")
 	disc:SetTexture(DISC)
-	disc:SetVertexColor(0.08, 0.06, 0.05)
+	disc:SetVertexColor(unpack(ns.Look.GROUND))
 	disc:SetSize(17, 17)
 	disc:SetPoint("CENTER", ring)
 	l.count = l:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 	l.count:SetPoint("CENTER", ring)
-	l.count:SetTextColor(look.r, look.g, look.b)
+	l.count:SetTextColor(unpack(gold))
 	-- The game's own plus and minus, in the column of its headers' ones.
 	l.sign = l:CreateTexture(nil, "ARTWORK")
 	l.sign:SetPoint("CENTER", l, "RIGHT", -BADGE - 16, 0)
 	local under = l:CreateTexture(nil, "ARTWORK")
-	under:SetColorTexture(look.r, look.g, look.b, 0.7)
+	under:SetColorTexture(unpack(ns.GRID))
 	under:SetHeight(1)
-	under:SetPoint("BOTTOMLEFT")
+	under:SetPoint("BOTTOMLEFT", 2, 0)
 	under:SetPoint("BOTTOMRIGHT", -BADGE, 0)
 	local glow = l:CreateTexture(nil, "HIGHLIGHT")
-	glow:SetPoint("TOPLEFT")
+	glow:SetPoint("TOPLEFT", 2, 0)
 	glow:SetPoint("BOTTOMRIGHT", -BADGE, 0)
-	glow:SetColorTexture(look.r, look.g, look.b, 0.12)
+	glow:SetColorTexture(0.35, 0.75, 0.85, 0.10)
 	l:SetScript("OnClick", function()
 		if Searching() then return end   -- every section is open while searching
 		local folds = Folds()
@@ -267,8 +282,7 @@ local function Widen()
 	log:SetWidth(own.width + want)
 	for _, p in ipairs(own) do log:SetPoint(p[1], p[2], p[3], p[4] + want, p[5]) end
 	border:SetPoint("BOTTOMRIGHT", map, "BOTTOMRIGHT", want, 0)
-	-- its background is the map frame's child: held to the border all the same
-	if border.Bg then border.Bg:SetPoint("BOTTOMRIGHT", border, "BOTTOMRIGHT", -2, 2) end
+	if ns.LogGlass then ns.LogGlass() end   -- the map's background, held to the border
 	if ns.PaintMapTabs then ns.PaintMapTabs() end
 end
 
@@ -278,8 +292,8 @@ end
 -- as the tracker counts them (user, 2026-12-25), on a quest its own. Before it a narrow column with the headers' levels and
 -- the quest's signs,
 -- the zone lists' own (elite dragon, dungeon eye), in place of the game's
--- "(Elite)", "(Dungeon)". Each section a table of these columns in thin
--- lines, its headers in it too (user, 2026-12-27).
+-- "(Elite)", "(Dungeon)". Each section a table of these columns in the
+-- thin quiet lines of Damage's window (user, 2026-12-28).
 local RIGHT = 298                        -- the headers' right edge, in the list as the game has it
 local HEAD_W, QUEST_W = 289, 290         -- a header's and a quest row's width
 local SIGN_W = 26                        -- the plus's button with its margin
@@ -297,8 +311,8 @@ end
 local function Label(i)
 	local l = labels[i]
 	if l then return l end
-	l = { xp = clip:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"),
-		level = clip:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall") }
+	l = { xp = clip:CreateFontString(nil, "OVERLAY", "GameFontNormal"),
+		level = clip:CreateFontString(nil, "OVERLAY", "GameFontHighlight") }
 	for _, key in ipairs({ "elite", "dungeon" }) do
 		l[key] = clip:CreateTexture(nil, "ARTWORK")
 		l[key]:SetSize(ICON, ICON)
@@ -308,12 +322,42 @@ local function Label(i)
 	return l
 end
 
+-- The game leaves a strip empty between its list and the scroll bar: the circles
+-- and ticks go up to the bar instead, the panel is that much narrower (user,
+-- 2026-12-28). Measured: the same however wide the panel is.
+local spare = 0
+local function Spare()
+	local s = QuestScrollFrame
+	local left, bar = s:GetLeft(), s.ScrollBar and s.ScrollBar:GetLeft()
+	if not (left and bar) then return end
+	local room = math.floor(bar - left - extra - RIGHT - GAP)
+	spare = room > 0 and room < BADGE * 2 and room or 0
+	clip:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", spare, 0)
+end
+
 -- The rows' right edge: the section's circles stand right of it.
-local function Right() return RIGHT + extra - BADGE end
+local function Right() return RIGHT + extra + spare - BADGE end
 
 -- A header's name ends before its numbers (gap: from the plus's button).
 local function NameRoom(f, gap)
 	if f.ButtonText and f.CollapseButton then f.ButtonText:SetPoint("RIGHT", f.CollapseButton, "LEFT", -gap, 0) end
+end
+
+-- A header of the game's in our look (user, 2026-12-28): without its button's
+-- art, the name white and as large as the quests'.
+local dressed = {}
+local function WhiteName(f) f.ButtonText:SetTextColor(unpack(ns.Look.WHITE)) end
+local function DressHead(f)
+	if not (f.ButtonText and f.GetNormalTexture and f:GetNormalTexture()) then return end
+	if not dressed[f] then
+		dressed[f] = true
+		f:SetNormalFontObject("GameFontHighlightLeft")
+		f:SetHighlightFontObject("GameFontHighlightLeft")
+		f:GetNormalTexture():SetColorTexture(0, 0, 0, 0)
+		if f:GetHighlightTexture() then f:GetHighlightTexture():SetColorTexture(0.35, 0.75, 0.85, 0.25) end
+		f:HookScript("OnLeave", WhiteName)   -- the game makes it grey again
+	end
+	if not f:IsMouseOver() then WhiteName(f) end
 end
 
 -- A quest's signs as in the tracker and the zone lists (QuestChain.lua); the
@@ -422,7 +466,7 @@ end
 -- The search box over it as much wider as the panel.
 local searchW            -- as the game has it
 local function PlaceSearch()
-	if searchW then QuestScrollFrame.SearchBox:SetWidth(searchW + extra) end
+	if searchW then QuestScrollFrame.SearchBox:SetWidth(searchW + extra - 8) end   -- 8: moved in from the frame (Ground)
 end
 
 -- ------------------------------------------------------------ the ticks
@@ -545,28 +589,25 @@ local function Stroke(x1, y1, x2, y2)
 	local t = strokes[used]
 	if not t then
 		t = clip:CreateTexture(nil, "ARTWORK")
-		t:SetColorTexture(0.62, 0.5, 0.32, 0.45)
+		t:SetColorTexture(unpack(ns.GRID))
 		strokes[used] = t
 	end
 	t.x1, t.y1, t.x2, t.y2 = x1, y1, x2, y2
 	t:Show()
 end
 
-local LEFT = 9        -- the headers' left edge
--- Over each quest of a header, and under the last.
+local LEFT = 6        -- the table's left edge, clear of the quests' round icons
+-- Over each quest of a header, and under the last (or a header without any).
 local function QuestLines(quests, bottom)
-	if not quests[1] then return end
 	for _, y in ipairs(quests) do Stroke(LEFT, y, Right(), y) end
 	Stroke(LEFT, bottom, Right(), bottom)
 end
 
--- A section's frame and its columns, over the headers and quests alike;
--- closed: the last quest's line is its bottom already.
-local function Columns(col, top, bottom, closed)
-	local right, last = Right(), nil
-	Stroke(LEFT, top, right, top)
-	if not closed then Stroke(LEFT, bottom, right, bottom) end
-	for _, x in ipairs({ LEFT, col.name, col.x, col.sign, right }) do
+-- A section's columns and its two sides, over the headers and quests alike:
+-- from the line under its name to the last row's.
+local function Columns(col, top, bottom)
+	local last
+	for _, x in ipairs({ LEFT, col.name, col.x, col.sign, Right() }) do
 		if x ~= last then Stroke(x, top, x, bottom) end
 		last = x
 	end
@@ -629,6 +670,7 @@ local function Arrange()
 	local contents = s.Contents
 	local all, isHead = Collect()
 	local heads = ReadHeaders()
+	Spare()
 
 	-- What stands before the first header (campaigns) stays where it is.
 	local y, groups, block = 0, {}, nil
@@ -660,6 +702,12 @@ local function Arrange()
 	for _, g in pairs(groups) do table.sort(g, ByLevel) end
 	HideLines()
 	s.Background:SetWidth(math.max(s.Background:GetWidth(), s:GetWidth()))
+	clip:SetScale(s:GetEffectiveScale() / UIParent:GetEffectiveScale())
+	clip:SetFrameStrata(s:GetFrameStrata())
+	clip:SetFrameLevel(math.min(9000, s:GetFrameLevel() + 40))
+	rim:SetScale(clip:GetScale())
+	rim:SetFrameStrata(clip:GetFrameStrata())
+	rim:SetFrameLevel(clip:GetFrameLevel() + 5)
 	if not block then return end
 
 	local objectives = {}
@@ -671,9 +719,6 @@ local function Arrange()
 		end
 	end
 
-	clip:SetScale(s:GetEffectiveScale() / UIParent:GetEffectiveScale())
-	clip:SetFrameStrata(s:GetFrameStrata())
-	clip:SetFrameLevel(math.min(9000, s:GetFrameLevel() + 40))
 	local wasFolded = folded
 	folded = {}
 	local folds, open = Folds(), Searching()
@@ -702,7 +747,7 @@ local function Arrange()
 		end
 	end
 	local col = ReadXP()
-	need = math.max(0, math.ceil(NAME_END + Right() - col.name + BADGE - RIGHT))
+	need = math.max(0, math.ceil(NAME_END + Right() - col.name + BADGE - RIGHT - spare))
 	for _, kind in ipairs(ORDER) do
 		local g = groups[kind]
 		if g then
@@ -718,7 +763,7 @@ local function Arrange()
 			l:Show()
 			rowOf[l].y = y + LINE_H / 2
 			y = y + LINE_H
-			local afterQuest, top = false, y + 3
+			local afterQuest, top = false, y
 			for _, b in ipairs(g) do
 				local tops = {}
 				for i, f in ipairs(b) do
@@ -734,6 +779,7 @@ local function Arrange()
 						f:SetPoint("TOPLEFT", contents, "TOPLEFT", f.leftPadding or 0, -y)
 						if i == 1 then
 							f:SetWidth(HEAD_W + Right() - RIGHT)
+							DressHead(f)
 							rowOf[f].y = y + f:GetHeight() / 2
 						else
 							ShapeQuest(f, col.name - GAP)
@@ -746,7 +792,7 @@ local function Arrange()
 				end
 				if not fold then QuestLines(tops, y - 1) end
 			end
-			if not fold then Columns(col, top, afterQuest and y - 1 or y + 2, afterQuest) end
+			if not fold then Columns(col, top, y - 1) end
 		end
 	end
 	contents:SetHeight(math.max(1, y + 3))   -- the last frame's bottom line too
@@ -781,15 +827,78 @@ function ns.UpdateLogXP()
 	if clip and clip:IsVisible() and rows[1] then Refresh() end
 end
 
+-- The list on the ground of our other tabs, in their frame and as large as
+-- they are, over the game's picture (user, 2026-12-28). The ground is a texture
+-- of the list's: a frame of ours in the world map would taint it. Solid, as
+-- the lists on the other tabs (user, 2026-12-28).
+local grounded, covered = false, false
+local function Ground()
+	local s, Look = QuestScrollFrame, ns.Look
+	local ground = Look.GROUND
+	local t = s:CreateTexture(nil, "BACKGROUND", nil, -8)
+	-- a little past the panel: the map's own background ends at it (Glass)
+	t:SetPoint("TOPLEFT", QuestMapFrame, "TOPLEFT", 0, 4)
+	t:SetPoint("BOTTOMRIGHT", QuestMapFrame, "BOTTOMRIGHT", 1, -1)
+	Look.Paint(t, ground)
+	grounded = true
+	for inset, color in pairs({ [0] = Look.BRONZE, ground, ground, Look.RIM }) do Look.Edge(rim, inset, color) end
+	s.Background:SetAlpha(0)
+	if s.BorderFrame then s.BorderFrame:SetAlpha(0) end
+	-- the search and the number of quests: over a thin line, clear of the frame
+	s.SearchBox:SetHeight(18)
+	s.SearchBox:ClearAllPoints()
+	s.SearchBox:SetPoint("BOTTOMLEFT", s, "TOPLEFT", 12, 3)
+	ns.Field(s.SearchBox, true)
+	if QuestLogCount then
+		QuestLogCount:SetHeight(18)
+		ns.Field(QuestLogCount, true)
+	end
+end
+
+-- What lies under the side panel. The map window's own background, a stone
+-- picture, ends at the panel while our ground is there, else nothing of the
+-- world came through. And with one of our lists over the log (ours, Professions
+-- Assistant's) the log is unseen: its quests would show through the list.
+local function Glass()
+	local s, log, border = QuestScrollFrame, QuestMapFrame, WorldMapFrame.BorderFrame
+	local drops, was = _G.RecipeAssistantMapPanel, covered
+	covered = (ns.MapListShown and ns.MapListShown() or drops and drops:IsShown()) and true or false
+	-- both of ours at once: Professions Assistant's lies on top
+	if ns.MapListUnseen then ns.MapListUnseen(drops and drops:IsShown()) end
+	for _, f in ipairs(log.ContentFrames or { log.QuestsFrame }) do f:SetAlpha(covered and 0 or 1) end
+	local on = s:IsVisible() and not covered
+	clip:SetShown(on)
+	rim:SetShown(on)
+	if border.Bg then
+		if log:IsVisible() and (covered or on and grounded) then
+			border.Bg:SetPoint("BOTTOMRIGHT", log, "BOTTOMLEFT", 0, 0)
+		else
+			border.Bg:SetPoint("BOTTOMRIGHT", border, "BOTTOMRIGHT", -2, 2)
+		end
+	end
+	if was and on then Refresh() end   -- not laid out while it was unseen
+end
+
 -- ------------------------------------------------------------ driving it
 local function Hook()
 	local s = QuestScrollFrame
 	clip = CreateFrame("Frame", nil, UIParent)
 	clip:SetClipsChildren(true)
-	clip:SetAllPoints(s)
-	clip:SetShown(s:IsVisible())
-	s:HookScript("OnShow", function() clip:Show() end)
-	s:HookScript("OnHide", function() clip:Hide() end)
+	clip:SetPoint("TOPLEFT", s)
+	clip:SetPoint("BOTTOMRIGHT", s)
+	rim = CreateFrame("Frame", nil, UIParent)
+	rim:SetAllPoints(QuestMapFrame)
+	-- The game fades the map while you walk (its mapFade setting), and with it the
+	-- log's ground and names, while our numbers and lines stayed: the log keeps
+	-- its own solidity, as our lists on the next tabs (user, 2026-12-28).
+	if QuestMapFrame.SetIgnoreParentAlpha then pcall(QuestMapFrame.SetIgnoreParentAlpha, QuestMapFrame, true) end
+	local fine, err = pcall(Ground)
+	if not fine and type(QuestAssistant_ReportError) == "function" then QuestAssistant_ReportError("quest log look", err) end
+	ns.LogGlass = function() pcall(Glass) end
+	QuestAssistant_LogGlass = ns.LogGlass   -- Professions Assistant: its list came or went
+	s:HookScript("OnShow", ns.LogGlass)
+	s:HookScript("OnHide", ns.LogGlass)
+	ns.LogGlass()
 	s:HookScript("OnVerticalScroll", function()
 		pcall(MouseInside)
 		pcall(PlaceStrokes)

@@ -245,6 +245,7 @@ end
 -- Under the title: where the quest stands for this character (user,
 -- 2026-12-12): in the log, ready, available, or what it still needs.
 local INK_GOOD, INK_LOG, INK_NO, INK_GREY = { 0.05, 0.38, 0.05 }, { 0.08, 0.18, 0.5 }, { 0.55, 0.08, 0.03 }, { 0.3, 0.27, 0.22 }
+local Where   -- below
 local function Status(id)
 	if InLog(id) then
 		local info = ns.log and ns.log[id]
@@ -260,15 +261,31 @@ local function Status(id)
 	if state == (S.AVAILABLE or 0) then return "Available", INK_GOOD end
 	-- "Required:" and a line with a cross for each thing still missing
 	-- (user, 2026-12-12: simpler than "Not yet: ... Finish first: ...").
+	-- A quest there: a click opens its page; under it who gives it and where
+	-- (user, 2026-12-28).
+	local X = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:0|t "
 	local lines = {}
+	local function Line(t) lines[#lines + 1] = { text = X .. t, ink = INK_NO } end
 	local okN, needs = pcall(ns.QuestNeeds or function() return {} end, id)
 	for _, n in ipairs(okN and needs or {}) do
-		for _, it in ipairs(n.items or { n.text }) do lines[#lines + 1] = it end
+		if n.quests then
+			for i, q in ipairs(n.quests) do
+				local lvl = tonumber(Query(q, "questLevel"))
+				-- one of a few will do: "or" before the others
+				lines[#lines + 1] = { quest = q, ink = INK_LOG, text = X .. ((n.oneOf and i > 1) and "or " or "")
+					.. ((lvl and lvl > 0) and ("[" .. lvl .. "] ") or "") .. (QuestName(q) or ("Quest " .. q)) }
+				local okW, where = pcall(Where, q, true)
+				local w = okW and where[1]
+				if w then lines[#lines + 1] = { text = w.text, way = w.way, indent = 18 } end
+			end
+			if (n.more or 0) > 0 then Line((n.oneOf and "or %d more" or "%d more"):format(n.more)) end
+		else
+			for _, it in ipairs(n.items or { n.text }) do Line(it) end
+		end
 	end
-	if #lines == 0 and type(text) == "string" and text ~= "" then lines[1] = text end
+	if #lines == 0 and type(text) == "string" and text ~= "" then Line(text) end
 	if #lines == 0 then return end
-	local X = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:0|t "
-	return "Required:\n" .. X .. table.concat(lines, "\n" .. X), INK_NO
+	return "Required:", INK_NO, lines
 end
 
 local function Mod(name) return ns.QModule and ns.QModule(name) end
@@ -326,8 +343,9 @@ end
 
 -- Who gives the quest and who takes it in, as lines for the page: { text,
 -- way = { map, x, y, note } }, and the other quests there: { text, quest }.
+-- takeOnly: just who gives it.
 local STAR = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:0|t"
-local function Where(id)
+function Where(id, takeOnly)
 	local qdb = QuestieDB()
 	if not qdb then return {} end
 	local lines = {}
@@ -339,7 +357,7 @@ local function Where(id)
 		return { kind = kind, id = eid, name = name, spot = Spot(ns.Try(q, eid, "spawns")),
 			starts = ns.Try(q, eid, "questStarts"), ends = ns.Try(q, eid, "questEnds") }
 	end
-	local by, fin = Query(id, "startedBy"), Query(id, "finishedBy")
+	local by, fin = Query(id, "startedBy"), not takeOnly and Query(id, "finishedBy")
 	local people, order = {}, {}
 	local function Add(kind, eid, role)
 		local key = kind .. eid
@@ -386,7 +404,7 @@ local function Where(id)
 		lines[#lines + 1] = line
 		-- The other quests there: those you can take, those in your log to hand in.
 		local S = qdb.DoableStates or {}
-		for _, q in pairs(e.gives and type(e.starts) == "table" and e.starts or {}) do
+		for _, q in pairs(not takeOnly and e.gives and type(e.starts) == "table" and e.starts or {}) do
 			if q ~= id and not others[q] and qdb.IsDoableVerbose then
 				local ok, _, _, state = pcall(qdb.IsDoableVerbose, q, true, true)
 				if ok and state == (S.AVAILABLE or 0) then others[q] = "take" end
@@ -431,7 +449,7 @@ local function Font(parent, template, r, g, b)
 end
 
 local function MakeBox()
-	box = CreateFrame("Frame", "QuestWowheadBox", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	box = CreateFrame("Frame", "QuestWowheadBox", UIParent)
 	box:SetSize(WIDTH, HEIGHT)
 	box:SetPoint("TOP", UIParent, "TOP", 0, -120)
 	box:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -442,13 +460,7 @@ local function MakeBox()
 	box:RegisterForDrag("LeftButton")
 	box:SetScript("OnDragStart", box.StartMoving)
 	box:SetScript("OnDragStop", box.StopMovingOrSizing)
-	if box.SetBackdrop then
-		box:SetBackdrop({
-			edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
-			edgeSize = 24,
-			insets = { left = 6, right = 6, top = 6, bottom = 6 },
-		})
-	end
+	ns.Box(box)   -- Look.lua; the paper inside it
 	local parchment = box:CreateTexture(nil, "BACKGROUND")
 	parchment:SetPoint("TOPLEFT", 6, -6)
 	parchment:SetPoint("BOTTOMRIGHT", -6, 6)
@@ -458,8 +470,7 @@ local function MakeBox()
 	parchment:SetTexCoord(0, 0.575, 0, 0.645)
 	box.parchment = parchment
 
-	local close = CreateFrame("Button", nil, box, "UIPanelCloseButton")
-	close:SetPoint("TOPRIGHT", -3, -3)
+	ns.Close(box, 22, -9, -9)
 
 	-- The page: no scroll, the box grows to fit the text (Layout).
 	local content = CreateFrame("Frame", nil, box)
@@ -468,6 +479,7 @@ local function MakeBox()
 
 	box.title = Font(content, "QuestTitleFont", TITLE_R, TITLE_G, TITLE_B)
 	box.status = Font(content, "QuestFont", BODY_R, BODY_G, BODY_B)
+	box.backLines, box.needLines = {}, {}   -- the quest this one was opened from; what is required
 	box.whereHeader = Font(content, "QuestTitleFont", TITLE_R, TITLE_G, TITLE_B)
 	box.whereHeader:SetText("Where")
 	box.whereLines = {}
@@ -488,9 +500,10 @@ local function MakeBox()
 	hint:SetText("Wowhead  (Ctrl+C)")
 
 	local edit = CreateFrame("EditBox", nil, box, "InputBoxTemplate")
-	edit:SetPoint("BOTTOMLEFT", 26, 16)
-	edit:SetPoint("BOTTOMRIGHT", -20, 16)
-	edit:SetHeight(24)
+	edit:SetPoint("BOTTOMLEFT", 27, 18)
+	edit:SetPoint("BOTTOMRIGHT", -22, 18)
+	edit:SetHeight(20)
+	ns.Field(edit)
 	edit:SetAutoFocus(false)
 	edit:SetScript("OnEscapePressed", function() box:Hide() end)
 	edit:SetScript("OnEnterPressed", function() box:Hide() end)
@@ -515,31 +528,40 @@ local function MakeBox()
 	box:Hide()
 end
 
--- A line of "Where": a button when it does something (a place: a /way mark
--- there; a quest: its page), plain text otherwise.
-local function WhereLine(i)
-	local b = box.whereLines[i]
+-- A line of "Where" or "Required", or the way back on top: a button when it
+-- does something (a place: a /way mark there; a quest: its page), plain text
+-- otherwise.
+local function WhereLine(pool, i)
+	local b = pool[i]
 	if b then return b end
 	b = CreateFrame("Button", nil, box.content)
 	b.text = Font(b, "QuestFont", BODY_R, BODY_G, BODY_B)
 	b.text:SetPoint("TOPLEFT")
-	b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+	ns.Hover(b)
 	b:SetScript("OnClick", function(self)
 		if self.way and ns.AddWayAt then
 			-- The star, the arrow, and the map on that zone with the star on
 			-- it (user, 2026-12-12: as Questie's "Show Map"). The page steps
 			-- aside for the map and opens again when it closes.
 			if ns.AddWayAt(self.way[1], self.way[2], self.way[3], self.way[4]) and ns.ShowMapAt then
-				local id, a, w = box.questId, box.placeBy, box.placeWhere
+				local id, a, w, trail = box.questId, box.placeBy, box.placeWhere, box.trail
 				box:Hide()
 				ns.ShowMapAt(self.way[1], function()
 					if id and _G.QuestKillXP_ShowQuest then
-						_G.QuestKillXP_ShowQuest(id, (a and a:IsVisible()) and a or nil, w)
+						_G.QuestKillXP_ShowQuest(id, (a and a:IsVisible()) and a or nil, w, trail)
 					end
 				end)
 			end
 		elseif self.quest and _G.QuestKillXP_ShowQuest then
-			_G.QuestKillXP_ShowQuest(self.quest)
+			-- The quests gone through, for the way back; one of them again
+			-- (the way back itself): from there on they go.
+			local trail = {}
+			for _, q in ipairs(box.trail or {}) do
+				if q == self.quest then break end
+				trail[#trail + 1] = q
+			end
+			if #trail == #(box.trail or {}) and box.questId ~= self.quest then trail[#trail + 1] = box.questId end
+			_G.QuestKillXP_ShowQuest(self.quest, nil, nil, trail)
 		end
 	end)
 	b:SetScript("OnEnter", function(self)
@@ -550,27 +572,28 @@ local function WhereLine(i)
 			GameTooltip:AddLine("One star at a time: another line moves it,", 0.6, 0.6, 0.6)
 			GameTooltip:AddLine("this line again removes it", 0.6, 0.6, 0.6)
 		else
-			GameTooltip:AddLine("Click: open this quest", 1, 1, 1)
+			GameTooltip:AddLine(self.back and "Click: back to this quest" or "Click: open this quest", 1, 1, 1)
 		end
 		GameTooltip:Show()
 	end)
 	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	box.whereLines[i] = b
+	pool[i] = b
 	return b
 end
 
-local function FillWhere(lines)
+local function FillLines(pool, lines)
 	local file, size, flags = box.desc:GetFont()
 	for i, l in ipairs(lines) do
-		local b = WhereLine(i)
+		local b = WhereLine(pool, i)
 		if file then pcall(b.text.SetFont, b.text, file, size, flags or "") end
 		b.text:SetText(l.text)
-		b.way, b.quest, b.gap = l.way, l.quest, l.gap
+		local ink = l.ink
+		b.text:SetTextColor(ink and ink[1] or BODY_R, ink and ink[2] or BODY_G, ink and ink[3] or BODY_B)
+		b.way, b.quest, b.gap, b.indent, b.back = l.way, l.quest, l.gap, l.indent, l.back
 		b:EnableMouse((l.way or l.quest) and true or false)
 		b:Show()
 	end
-	for i = #lines + 1, #box.whereLines do box.whereLines[i]:Hide() end
-	box.whereHeader:SetShown(#lines > 0)
+	for i = #lines + 1, #pool do pool[i]:Hide() end
 end
 
 -- Look of the game's own quest log, read from its parts (nothing hardcoded):
@@ -677,24 +700,31 @@ local function Layout()
 		fs:SetPoint("TOPLEFT", box.content, "TOPLEFT", 0, -y)
 		y = y + fs:GetStringHeight() + (gap or 0)
 	end
+	-- A block of lines, and the room under it.
+	local function Lines(pool, gap)
+		local any
+		for _, b in ipairs(pool) do
+			if b:IsShown() then
+				any = true
+				y = y + (b.gap or 0)
+				local x = b.indent or 0
+				b.text:SetWidth(w - x)
+				local h = math.max(1, b.text:GetStringHeight())
+				b:SetSize(w - x, h)
+				b:ClearAllPoints()
+				b:SetPoint("TOPLEFT", box.content, "TOPLEFT", x, -y)
+				y = y + h + 2
+			end
+		end
+		if any then y = y + gap end
+	end
+	Lines(box.backLines, 6)
 	Place(box.title, 4)
-	Place(box.status, 10)
+	Place(box.status, (box.needLines[1] and box.needLines[1]:IsShown()) and 2 or 10)
+	Lines(box.needLines, 8)
 	Place(box.objectives, 16)
 	Place(box.whereHeader, 6)
-	local any
-	for _, b in ipairs(box.whereLines) do
-		if b:IsShown() then
-			any = true
-			y = y + (b.gap or 0)
-			b.text:SetWidth(w)
-			local h = math.max(1, b.text:GetStringHeight())
-			b:SetSize(w, h)
-			b:ClearAllPoints()
-			b:SetPoint("TOPLEFT", box.content, "TOPLEFT", 0, -y)
-			y = y + h + 2
-		end
-	end
-	if any then y = y + 14 end
+	Lines(box.whereLines, 14)
 	Place(box.descHeader, 8)
 	Place(box.desc, 16)
 	Place(box.rewardsHeader, 8)
@@ -787,8 +817,10 @@ local function PlaceBy(anchor, where)
 end
 
 -- anchor, where: see PlaceBy; without them the box stays where it was.
-local function Show(id, anchor, where)
+-- trail: the quests gone through on this page to come here, the last on top.
+local function Show(id, anchor, where, trail)
 	if not box then MakeBox() end
+	box.trail = trail or {}
 	-- Placed once laid out (its height decides where it fits): below.
 	if anchor then
 		box.placeBy, box.placeWhere = anchor, where
@@ -815,7 +847,7 @@ local function Show(id, anchor, where)
 	box.rewards:SetShown(rewards ~= "")
 	box.rewardsHeader:SetShown(rewards ~= "")
 
-	local status, ink = Status(id)
+	local status, ink, needs = Status(id)
 	box.status:SetText(status or "")
 	if ink then box.status:SetTextColor(ink[1], ink[2], ink[3]) end
 	box.status:SetShown(status ~= nil)
@@ -826,7 +858,15 @@ local function Show(id, anchor, where)
 	box.rewards:SetText(okA and aligned or (rewards:gsub("\001", " ")))
 	local okW, where = pcall(Where, id)
 	if not okW and type(QuestAssistant_ReportError) == "function" then QuestAssistant_ReportError("quest page", where) end
-	FillWhere(okW and where or {})
+	where = okW and where or {}
+	FillLines(box.whereLines, where)
+	box.whereHeader:SetShown(#where > 0)
+	FillLines(box.needLines, needs or {})
+	local from = box.trail[#box.trail]
+	local fromLevel = from and tonumber(Query(from, "questLevel"))
+	FillLines(box.backLines, from and { { quest = from, back = true,
+		text = "|TInterface\\Buttons\\UI-SpellbookIcon-PrevPage-Up:0|t " .. ((fromLevel and fromLevel > 0) and ("[" .. fromLevel .. "] ") or "")
+			.. (QuestName(from) or ("Quest " .. from)) } } or {})
 	box:Show()
 	box:Raise()
 	Layout()
@@ -853,6 +893,8 @@ end
 
 -- The "Quests for you" table opens this page when a quest in its list is clicked.
 _G.QuestKillXP_ShowQuest = Show
+-- A quest's description, for Professions Assistant's quest points on the map.
+_G.QuestKillXP_QuestDescription = Description
 -- Shut when its list goes (another zone, the list closed: user, 2026-12-08:
 -- it covered the next list); one opened elsewhere stays.
 function ns.HideListQuest()
@@ -865,8 +907,8 @@ end
 -- already there): it opens a small box with just the link, selected.
 local linkBox
 local function MakeLinkBox()
-	linkBox = CreateFrame("Frame", "QuestWowheadLinkBox", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-	linkBox:SetSize(380, 74)
+	linkBox = CreateFrame("Frame", "QuestWowheadLinkBox", UIParent)
+	linkBox:SetSize(380, ns.BAR + 38)
 	linkBox:SetPoint("TOP", UIParent, "TOP", 0, -140)
 	linkBox:SetFrameStrata("FULLSCREEN_DIALOG")
 	linkBox:SetToplevel(true)
@@ -876,25 +918,14 @@ local function MakeLinkBox()
 	linkBox:RegisterForDrag("LeftButton")
 	linkBox:SetScript("OnDragStart", linkBox.StartMoving)
 	linkBox:SetScript("OnDragStop", linkBox.StopMovingOrSizing)
-	if linkBox.SetBackdrop then
-		linkBox:SetBackdrop({
-			bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-			edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
-			tile = true, tileSize = 32, edgeSize = 24,
-			insets = { left = 6, right = 6, top = 6, bottom = 6 },
-		})
-	end
-	linkBox.title = linkBox:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	linkBox.title:SetPoint("TOPLEFT", 16, -14)
-	linkBox.title:SetPoint("TOPRIGHT", -34, -14)
-	linkBox.title:SetJustifyH("LEFT")
-	linkBox.title:SetWordWrap(false)
-	local close = CreateFrame("Button", nil, linkBox, "UIPanelCloseButton")
-	close:SetPoint("TOPRIGHT", -2, -2)
+	linkBox.title = ns.Titled(linkBox)
+	linkBox.title:SetWidth(380 - 12 - 32)
+	ns.Close(linkBox)
 	local edit = CreateFrame("EditBox", nil, linkBox, "InputBoxTemplate")
-	edit:SetPoint("BOTTOMLEFT", 22, 14)
-	edit:SetPoint("BOTTOMRIGHT", -16, 14)
-	edit:SetHeight(24)
+	edit:SetPoint("BOTTOMLEFT", 17, 10)
+	edit:SetPoint("BOTTOMRIGHT", -12, 10)
+	edit:SetHeight(20)
+	ns.Field(edit)
 	edit:SetAutoFocus(false)
 	edit:SetScript("OnEscapePressed", function() linkBox:Hide() end)
 	edit:SetScript("OnEnterPressed", function() linkBox:Hide() end)
