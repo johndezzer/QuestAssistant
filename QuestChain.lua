@@ -374,7 +374,8 @@ local function Report(err)
 end
 
 -- ------------------------------------------------------------ the panel
-local PANEL_W, ROW_H, MAX_ROWS = 360, ns.ROW_H or 20, 30   -- rows as tall as the zone table's (user)
+-- rows as tall as the zone table's (user), HEAD_H: their head and signs; as many as fit the screen
+local PANEL_W, ROW_H, HEAD_H, MAX_ROWS = 360, ns.ITEM_H or 28, ns.ROW_H or 20, 21
 local PANEL_W_MAX = 480 -- the widest it grows to its rows (PANEL_W: until filled)
 local HIDE_AFTER, SWITCH_AFTER = 0.4, 0.15
 local panel
@@ -486,10 +487,10 @@ local function Row(i)
 	r.step:SetWidth(20)
 	r.step:SetJustifyH("RIGHT")
 	r.elite = r:CreateTexture(nil, "ARTWORK")
-	r.elite:SetSize(ROW_H, ROW_H)
+	r.elite:SetSize(HEAD_H, HEAD_H)
 	r.elite:SetPoint("LEFT", 24, 0)
 	r.dungeon = r:CreateTexture(nil, "ARTWORK")
-	r.dungeon:SetSize(ROW_H, ROW_H)
+	r.dungeon:SetSize(HEAD_H, HEAD_H)
 	r.dungeon:SetPoint("LEFT", 44, 0)
 	r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	r.text:SetPoint("LEFT", 66, 0) -- its right end: Fill, by the widest
@@ -512,6 +513,30 @@ local function Row(i)
 		if self.quest and type(show) == "function" then show(self.quest, panel, "below") end
 	end)
 	panel.rows[i] = r
+	return r
+end
+
+-- Who gives the quest, over its chain: the name, the zone; under them what it
+-- still waits for, with a cross (user, 2026-12-28).
+local GIVES, WAITS = "Interface\\GossipFrame\\AvailableQuestIcon", "Interface\\RaidFrame\\ReadyCheck-NotReady"
+local function GiverRow(i)
+	local r = panel.givers[i]
+	if r then return r end
+	r = CreateFrame("Frame", nil, panel)
+	r:SetHeight(ROW_H)
+	if ns.RowGrid then ns.RowGrid(r) end
+	r.icon = r:CreateTexture(nil, "ARTWORK")
+	r.icon:SetSize(14, 14)
+	r.icon:SetPoint("LEFT", 4, 0)
+	r.zone = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	r.zone:SetPoint("RIGHT", -4, 0)
+	r.zone:SetTextColor(0.75, 0.75, 0.75)
+	r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	r.name:SetPoint("LEFT", 24, 0)
+	r.name:SetPoint("RIGHT", r.zone, "LEFT", -12, 0)
+	r.name:SetJustifyH("LEFT")
+	r.name:SetWordWrap(false)
+	panel.givers[i] = r
 	return r
 end
 
@@ -586,7 +611,8 @@ local function MakePanel(name)
 	panel.content = CreateFrame("Frame", nil, scroll)
 	panel.content:SetSize(PANEL_W - 20, 10)
 	scroll:SetScrollChild(panel.content)
-	panel.rows = {}
+	panel.rows, panel.givers = {}, {}
+	panel:SetScript("OnHide", function() if ns.MapMarks then ns.MapMarks() end end)
 	panel.head = ns.StatusHead(panel)   -- the status column's name, over the rows
 	panel:SetScript("OnUpdate", function(self, elapsed)
 		-- Forever has no global MouseIsOver: it failed every frame, so the
@@ -600,18 +626,49 @@ local function MakePanel(name)
 	panel:Hide()
 end
 
-local function Fill(q, inDungeonList, name)
+local function Fill(q, inDungeonList, name, waits)
 	local qdb, zdb = Mods()
 	if not qdb then return false end
 	local area = Direct(qdb, zdb, q)
 	local lead = not area and Leads(qdb, zdb, q)
 	local rows, cur, step, total = Chain(qdb, q)
-	-- A quest on its own: no panel, even for a dungeon (user, 2026-12-12: a
-	-- window with one "Dungeon quest" line and nothing else; the eye says it).
-	if not rows then return false end
+	-- Beside a list, who gives it; not beside the log: it is taken.
+	local okG, givers = false, nil
+	if not name and ns.QuestGivers then okG, givers = pcall(ns.QuestGivers, q) end
+	if not okG then
+		if givers then Report(givers) end
+		givers = {}
+	end
+	local tops = {}
+	for _, g in ipairs(givers) do tops[#tops + 1] = { GIVES, g.name, g.zone } end
+	for i, text in ipairs(waits or {}) do tops[#tops + 1] = { WAITS, text, i == 1 and "Required" or "" } end
+	-- A quest on its own: who gives it alone, no "Dungeon quest" line (user,
+	-- 2026-12-12: the eye says it); that not known either: no panel.
+	if not rows and #tops == 0 then return false end
+	if not rows then area, lead = nil, nil end
 	if not panel then MakePanel(name) end
+	panel.chain, panel.spots = rows ~= nil, givers
+	panel.hint:SetShown(rows ~= nil)
+	panel.scroll:SetShown(rows ~= nil)
 	panel.title:SetText(Field(qdb, q, "name") or ("Quest " .. q))
 	local y = ns.BAR + 4
+	for i, g in ipairs(tops) do
+		local r = GiverRow(i)
+		r.icon:SetTexture(g[1])
+		r:ClearAllPoints()
+		r:SetPoint("TOPLEFT", 8, -y)
+		r:SetPoint("TOPRIGHT", -8, -y)
+		r.name:SetText(g[2])
+		r.zone:SetText(g[3])
+		if r.stripe then r.stripe:Hide() end
+		r:Show()
+		y = y + ROW_H
+	end
+	for i = #tops + 1, #panel.givers do panel.givers[i]:Hide() end
+	-- The chain right under who gives it and what is required, one table (user,
+	-- 2026-12-28: an odd gap between them); a line of text between keeps its room.
+	local seam = (#tops > 0 and not (area or lead)) and 0 or 2
+	if #tops > 0 and rows and seam > 0 then y = y + 6 end
 	if area or lead then
 		SetMark(panel.infoMark, area and "dungeon" or "leads")
 		panel.infoMark:ClearAllPoints()
@@ -693,7 +750,14 @@ local function Fill(q, inDungeonList, name)
 	local edge = fits and 16 or 36
 	local W = textX + textW + reserve + edge
 	local stepW = panel.stepText:IsShown() and (TextW(panel.stepText) + 12) or 0
-	W = math.max(W, 12 + TextW(panel.title) + 12 + stepW, TextW(panel.hint) + 20)
+	W = math.max(W, 12 + TextW(panel.title) + 12 + stepW, rows and (TextW(panel.hint) + 20) or 0)
+	for i = 1, #tops do
+		local r = panel.givers[i]
+		r.name:ClearAllPoints()   -- free while measured
+		r.name:SetPoint("LEFT", 24, 0)
+		W = math.max(W, 16 + 24 + TextW(r.name) + 16 + TextW(r.zone) + 4)
+		r.name:SetPoint("RIGHT", r.zone, "LEFT", -12, 0)
+	end
 	if panel.info:IsShown() then W = math.max(W, 26 + TextW(panel.info) + 12) end
 	W = math.min(math.ceil(W), PANEL_W_MAX)
 	for i = 1, n do
@@ -721,19 +785,19 @@ local function Fill(q, inDungeonList, name)
 	panel.head:SetShown(colW > 0)
 	if colW > 0 then
 		panel.head:ClearAllPoints()
-		panel.head:SetPoint("TOPLEFT", 8, -(y + 2))
+		panel.head:SetPoint("TOPLEFT", 8, -(y + seam))
 		panel.head:SetWidth(W - edge)
 		panel.head:SetColumn(colW)
-		y = y + ROW_H
+		y = y + HEAD_H
 	end
 	panel.scroll:ClearAllPoints()
-	panel.scroll:SetPoint("TOPLEFT", 8, -(y + 2))
-	panel.scroll:SetPoint("TOPRIGHT", fits and -8 or -28, -(y + 2))
+	panel.scroll:SetPoint("TOPLEFT", 8, -(y + seam))
+	panel.scroll:SetPoint("TOPRIGHT", fits and -8 or -28, -(y + seam))
 	panel.scroll:SetHeight(math.max(1, shown) * ROW_H)
 	panel.content:SetSize(W - edge, math.max(10, n * ROW_H))
 	local maxScroll = math.max(0, (n - MAX_ROWS) * ROW_H)
 	panel.scroll:SetVerticalScroll(fits and 0 or math.min(maxScroll, math.max(0, (cur - MAX_ROWS / 2) * ROW_H)))
-	panel:SetHeight(y + 2 + shown * ROW_H + 8 + 18)
+	panel:SetHeight(rows and (y + seam + shown * ROW_H + 8 + 18) or (y + 8))
 	return true
 end
 
@@ -799,7 +863,9 @@ function ns.ShowQuestChain(line, q, inDungeonList, list, now)
 		panel.pending = { line = line, quest = q, inDungeonList = inDungeonList, list = list, wait = 0 }
 		return
 	end
-	local ok, shown = pcall(Fill, q, inDungeonList)
+	-- the line may be another quest's by now
+	local waits = ns.QuestWaits and line and line.quest == q and ns.QuestWaits(line) or nil
+	local ok, shown = pcall(Fill, q, inDungeonList, nil, waits)
 	if not ok then
 		Report(shown)
 		shown = false
@@ -820,6 +886,18 @@ function ns.ShowQuestChain(line, q, inDungeonList, list, now)
 	-- (user, 2026-12-13: the tabs lay over its rows). Only then: elsewhere a
 	-- raise would put it over a popup open under it.
 	if strata == "FULLSCREEN_DIALOG" then panel:Raise() end
+	-- Where to take it, on the map: the panel, on top beside the list, goes to the
+	-- list's foot when it would cover that.
+	if ns.MapMarks then
+		ns.MapMarks(panel.spots)
+		if list and ns.MapMarkUnder(panel) then
+			local point, _, to, x = panel:GetPoint(1)
+			if point == "TOPRIGHT" then
+				panel:ClearAllPoints()
+				panel:SetPoint("BOTTOMRIGHT", list, "BOTTOMLEFT", x, 0)
+			end
+		end
+	end
 end
 
 function ns.HideQuestChain()
@@ -839,6 +917,7 @@ function ns.TourQuestChain(line, q, inDungeonList, list)
 	if panel then panel.pinned = nil end
 	ns.ShowQuestChain(line, q, inDungeonList, list, true)
 	if panel and panel:IsShown() and panel.quest == q then
+		if not panel.chain then panel:Hide() return end   -- who gives it alone
 		panel.pinned = true
 		return true
 	end

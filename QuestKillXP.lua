@@ -1721,7 +1721,7 @@ function RefreshSoon()
 		Refresh()
 		UpdatePanel()
 		UpdateKillBar()   -- ready quests may have changed
-		if ns.UpdateLogXP then ns.UpdateLogXP() end   -- the quest log's XP column (LogSections.lua)
+		if ns.UpdateLog then ns.UpdateLog() end   -- the quest log's sections (LogSections.lua)
 		local ok, err = pcall(SortTracker)
 		if not ok and type(QuestAssistant_ReportError) == "function" then QuestAssistant_ReportError("tracker order", err) end
 	end)

@@ -260,7 +260,7 @@ local function Line(kind)
 end
 
 -- ------------------------------------------------------------ a wider panel
--- The map's quest panel this much wider, so the names and the XP both fit
+-- The map's quest panel this much wider, so the names and the levels both fit
 -- (user, 2026-12-24). Only the panel and the window's border grow, to the
 -- right: the map frame keeps its size, else the game works the map's scale
 -- out anew for it. A quest's page keeps the game's width: it is made for it.
@@ -286,12 +286,9 @@ local function Widen()
 	if ns.PaintMapTabs then ns.PaintMapTabs() end
 end
 
--- ------------------------------------------------------------ the XP column
--- The XP of the quests ready to turn in, green; of those in progress nothing
--- (user, 2026-12-27). On each section and header the sum of its tracked ones,
--- as the tracker counts them (user, 2026-12-25), on a quest its own. Before it a narrow column with the headers' levels and
--- the quest's signs,
--- the zone lists' own (elite dragon, dungeon eye), in place of the game's
+-- ------------------------------------------------------------ the levels and signs
+-- No XP here (user, 2026-12-28: the column and its green sums taken out).
+-- A narrow column with the headers' levels and the quest's signs, the zone lists' own (elite dragon, dungeon eye), in place of the game's
 -- "(Elite)", "(Dungeon)". Each section a table of these columns in the
 -- thin quiet lines of Damage's window (user, 2026-12-28).
 local RIGHT = 298                        -- the headers' right edge, in the list as the game has it
@@ -302,17 +299,10 @@ local NAME_END = 244                     -- the names' column ends here: the gam
 local ICON = 16                          -- a quest's sign
 local rows, labels = {}, {}              -- rows: { quests, line (a section's), head or quest (the game's row), level (a head's), y (its middle) }
 
--- 850, 3.7k, 12.25k
-local function Short(n)
-	if n < 1000 then return tostring(math.floor(n + 0.5)) end
-	return (("%.2f"):format(n / 1000):gsub("0+$", ""):gsub("%.$", "")) .. "k"
-end
-
 local function Label(i)
 	local l = labels[i]
 	if l then return l end
-	l = { xp = clip:CreateFontString(nil, "OVERLAY", "GameFontNormal"),
-		level = clip:CreateFontString(nil, "OVERLAY", "GameFontHighlight") }
+	l = { level = clip:CreateFontString(nil, "OVERLAY", "GameFontHighlight") }
 	for _, key in ipairs({ "elite", "dungeon" }) do
 		l[key] = clip:CreateTexture(nil, "ARTWORK")
 		l[key]:SetSize(ICON, ICON)
@@ -397,29 +387,15 @@ local function ShapeQuest(f, nameTo)
 	if math.abs(after - before) > 0.5 then f:SetHeight(f:GetHeight() + after - before) end
 end
 
--- The rows' numbers and signs; returns the columns' edges, left to right:
--- { name (where the quests' names end, their signs start), x (the XP), sign
--- (the plus), level (the middle of the headers' levels) }. By every row, a
--- folded section's too, and room for a "12.25k" always: the panel keeps its
--- width.
-local function ReadXP()
-	local log, xpW, slots = ns.log or {}, 0, 0
+-- The rows' levels and signs; returns the columns' edges, left to right:
+-- { name (where the quests' names end, their signs start), sign (the plus),
+-- level (the middle of the headers' levels) }. By every row, a folded
+-- section's too: the panel keeps its width.
+local function ReadSigns()
+	local slots = 0
 	local levelW = 0   -- the headers' widest levels
 	for i, r in ipairs(rows) do
-		local ready = 0
-		for _, q in ipairs(r.quests) do
-			-- a quest's own row: tracked or not
-			if log[q] and log[q].complete and (r.quest or not ns.Watched or ns.Watched(q, log[q])) then
-				ready = ready + (ns.QuestRewardXP and tonumber((Try(ns.QuestRewardXP, q))) or 0)
-			end
-		end
 		local l = Label(i)
-		if i == 1 then
-			l.xp:SetText("12.25k")
-			xpW = l.xp:GetStringWidth() or 0
-		end
-		l.xp:SetText(ready > 0 and "|cff66ff66" .. Short(ready) .. "|r" or "")
-		xpW = math.max(xpW, l.xp:GetStringWidth() or 0)
 		local elite, dungeon
 		if r.quest then elite, dungeon = Marks(r.quests[1]) end
 		r.signs = {}
@@ -432,28 +408,24 @@ local function ReadXP()
 		if r.level then levelW = math.max(levelW, l.level:GetStringWidth() or 0) end
 	end
 	local sign = Right() - SIGN_W + 1
-	local x = math.floor(sign - GAP - xpW - GAP)
 	-- The levels stand over the quests' signs (user, 2026-12-26), whose column
 	-- is as wide as they need.
 	local signs = math.ceil(math.max(slots > 0 and slots * (ICON + 2) - 2 + 2 * GAP or 0, levelW + 2 * GAP))
-	return { sign = sign, x = x, level = x - signs / 2, name = x - signs }
+	return { sign = sign, level = sign - signs / 2, name = sign - signs }
 end
 
-local function PlaceXP(col)
+local function PlaceSigns(col)
 	local contents = QuestScrollFrame.Contents
 	for i, r in ipairs(rows) do
 		local l = labels[i]
-		l.xp:ClearAllPoints()
-		l.xp:SetShown(r.y ~= nil)   -- else in a folded section
 		l.level:ClearAllPoints()
-		l.level:SetShown(r.y ~= nil and r.level ~= nil)
+		l.level:SetShown(r.y ~= nil and r.level ~= nil)   -- no y: in a folded section
 		if r.y then
-			l.xp:SetPoint("CENTER", contents, "TOPLEFT", (col.x + col.sign) / 2, -r.y)
 			if r.level then l.level:SetPoint("CENTER", contents, "TOPLEFT", col.level, -r.y) end
 			if r.head then NameRoom(r.head, col.sign - col.name + GAP) end
 		end
 		-- Side by side in the middle of their column.
-		local at = (col.name + col.x) / 2 - (#r.signs - 1) * (ICON + 2) / 2
+		local at = (col.name + col.sign) / 2 - (#r.signs - 1) * (ICON + 2) / 2
 		for _, t in ipairs(r.signs) do
 			t:ClearAllPoints()
 			t:SetShown(r.y ~= nil)
@@ -607,7 +579,7 @@ end
 -- from the line under its name to the last row's.
 local function Columns(col, top, bottom)
 	local last
-	for _, x in ipairs({ LEFT, col.name, col.x, col.sign, Right() }) do
+	for _, x in ipairs({ LEFT, col.name, col.sign, Right() }) do
 		if x ~= last then Stroke(x, top, x, bottom) end
 		last = x
 	end
@@ -616,7 +588,6 @@ end
 local function HideLines()
 	for _, l in pairs(lines) do l:Hide() end
 	for _, l in ipairs(labels) do
-		l.xp:Hide()
 		l.level:Hide()
 		l.elite:Hide()
 		l.dungeon:Hide()
@@ -665,33 +636,7 @@ local function ByLevel(a, b)
 end
 
 local folded = {}   -- the rows a folded section hid
--- The game's own picture behind the list, in our blue (user, 2026-12-28: a plain
--- ground was dull). It is very dark, a blue laid over it would hide it: so its light
--- alone, tinted, twice, on a ground darker than our windows', which it brings
--- back to about theirs. Without a picture the ground is the windows'.
-local UNDER, TINT = { 0.004, 0.016, 0.024 }, { 0.20, 0.50, 0.65 }
-local ground, pictures, pictured = nil, {}, nil
-local function Picture()
-	local from = QuestScrollFrame.Background
-	local atlas = from.GetAtlas and from:GetAtlas()
-	local file = not atlas and from:GetTexture() or nil
-	local now = atlas or file
-	if not ground or now == pictured then return end   -- the game may put another one
-	pictured = now
-	ns.Look.Paint(ground, now and UNDER or ns.Look.GROUND)
-	for _, t in ipairs(pictures) do
-		if atlas then
-			t:SetAtlas(atlas)
-		elseif file then
-			t:SetTexture(file)
-			t:SetTexCoord(from:GetTexCoord())
-		end
-		t:SetDesaturated(true)
-		t:SetVertexColor(unpack(TINT))
-		t:SetBlendMode("ADD")
-		t:SetShown(now ~= nil)
-	end
-end
+local Picture   -- the game's picture in our blue behind the list (ns.MapPicture, Look.lua)
 
 local function Arrange()
 	local s = QuestScrollFrame
@@ -730,7 +675,7 @@ local function Arrange()
 	for _, g in pairs(groups) do table.sort(g, ByLevel) end
 	HideLines()
 	s.Background:SetWidth(math.max(s.Background:GetWidth(), s:GetWidth()))
-	Picture()
+	if Picture then Picture() end
 	clip:SetScale(s:GetEffectiveScale() / UIParent:GetEffectiveScale())
 	clip:SetFrameStrata(s:GetFrameStrata())
 	clip:SetFrameLevel(math.min(9000, s:GetFrameLevel() + 40))
@@ -752,7 +697,7 @@ local function Arrange()
 	folded = {}
 	local folds, open = Folds(), Searching()
 	local first = y == 0
-	-- The numbers first: how much room they take shapes the quests' rows.
+	-- The levels and signs first: how much room they take shapes the quests' rows.
 	local rowOf = {}
 	local function Row(key, r)
 		rows[#rows + 1] = r
@@ -775,7 +720,7 @@ local function Arrange()
 			end
 		end
 	end
-	local col = ReadXP()
+	local col = ReadSigns()
 	need = math.max(0, math.ceil(NAME_END + Right() - col.name + BADGE - RIGHT - spare))
 	for _, kind in ipairs(ORDER) do
 		local g = groups[kind]
@@ -825,7 +770,7 @@ local function Arrange()
 		end
 	end
 	contents:SetHeight(math.max(1, y + 3))   -- the last frame's bottom line too
-	PlaceXP(col)
+	PlaceSigns(col)
 	PlaceSearch()
 	PlaceTicks()
 	PlaceStrokes()
@@ -851,8 +796,8 @@ function Refresh()
 end
 
 -- The quests read anew (QuestKillXP.lua, a moment after the game's log
--- changed): laid out again with the new numbers.
-function ns.UpdateLogXP()
+-- changed): laid out again.
+function ns.UpdateLog()
 	if clip and clip:IsVisible() and rows[1] then Refresh() end
 end
 
@@ -869,13 +814,8 @@ local function Ground()
 	t:SetPoint("TOPLEFT", QuestMapFrame, "TOPLEFT", 0, 4)
 	t:SetPoint("BOTTOMRIGHT", QuestMapFrame, "BOTTOMRIGHT", 1, -1)
 	Look.Paint(t, blue)
-	ground, grounded = t, true
-	for i = 1, 2 do
-		pictures[i] = s:CreateTexture(nil, "BACKGROUND", nil, i - 8)
-		pictures[i]:SetPoint("TOPLEFT", QuestMapFrame, "TOPLEFT")
-		pictures[i]:SetPoint("BOTTOMRIGHT", QuestMapFrame, "BOTTOMRIGHT")
-		pictures[i]:Hide()
-	end
+	grounded = true
+	Picture = ns.MapPicture(s, t, QuestMapFrame)
 	Picture()
 	for inset, color in pairs({ [0] = Look.BRONZE, blue, blue, Look.RIM }) do Look.Edge(rim, inset, color) end
 	s.Background:SetAlpha(0)
@@ -940,7 +880,7 @@ local function Hook()
 		pcall(PlaceStrokes)
 	end)
 	hooksecurefunc(s.Contents, "Layout", Refresh)
-	-- A quest put on the tracker or taken off: the ticks and the sums, once
+	-- A quest put on the tracker or taken off: the ticks and the circles, once
 	-- for all that changed this moment.
 	local watch, soon = CreateFrame("Frame"), false
 	if pcall(watch.RegisterEvent, watch, "QUEST_WATCH_LIST_CHANGED") then
@@ -949,7 +889,7 @@ local function Hook()
 			soon = true
 			C_Timer.After(0, function()
 				soon = false
-				ns.UpdateLogXP()
+				ns.UpdateLog()
 			end)
 		end)
 	end

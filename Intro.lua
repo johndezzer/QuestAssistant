@@ -177,7 +177,7 @@ local STEPS = {
 			.. DOT .. "each row: levels, quests, how many are in your log\n"
 			.. DOT .. Mark("elite") .. " elite quests   " .. Mark("dungeon") .. " dungeon quests, or chains that lead to one\n\n"
 			.. LEVELS .. "\n\n"
-			.. Gold("Hover") .. " a zone: its quests beside the window, yours on a yellow band.\n"
+			.. Gold("Hover") .. " a zone: its quests beside the window. " .. Gold("Click") .. ": the list stays open.\n"
 			.. Gold("Right-click") .. " a zone: open it on the world map.\n"
 			.. Icon("Interface\\Buttons\\UI-CheckBox-Check") .. " Untick a row: it moves down to " .. White("Hidden zones") .. "."
 	  end },

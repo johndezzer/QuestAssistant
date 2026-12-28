@@ -259,10 +259,10 @@ local function Status(id)
 	if not ok then return end
 	local S = qdb.DoableStates or {}
 	if state == (S.AVAILABLE or 0) then return "Available", INK_GOOD end
-	-- "Required:" and a line with a cross for each thing still missing
+	-- "Missing Requirement:", as the list's group is called, and a line with a cross for each thing still missing
 	-- (user, 2026-12-12: simpler than "Not yet: ... Finish first: ...").
 	-- A quest there: a click opens its page; under it who gives it and where
-	-- (user, 2026-12-28).
+	-- (user, 2026-12-28). All in the word's red, to stand apart (user, 2026-12-28).
 	local X = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:0|t "
 	local lines = {}
 	local function Line(t) lines[#lines + 1] = { text = X .. t, ink = INK_NO } end
@@ -272,11 +272,14 @@ local function Status(id)
 			for i, q in ipairs(n.quests) do
 				local lvl = tonumber(Query(q, "questLevel"))
 				-- one of a few will do: "or" before the others
-				lines[#lines + 1] = { quest = q, ink = INK_LOG, text = X .. ((n.oneOf and i > 1) and "or " or "")
+				lines[#lines + 1] = { quest = q, ink = INK_NO, gap = #lines > 0 and 5 or nil, text = X .. ((n.oneOf and i > 1) and "or " or "")
 					.. ((lvl and lvl > 0) and ("[" .. lvl .. "] ") or "") .. (QuestName(q) or ("Quest " .. q)) }
 				local okW, where = pcall(Where, q, true)
 				local w = okW and where[1]
-				if w then lines[#lines + 1] = { text = w.text, way = w.way, indent = 18 } end
+				if w then
+					local plain = w.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+					lines[#lines + 1] = { text = plain, way = w.way, ink = INK_NO }
+				end
 			end
 			if (n.more or 0) > 0 then Line((n.oneOf and "or %d more" or "%d more"):format(n.more)) end
 		else
@@ -285,7 +288,7 @@ local function Status(id)
 	end
 	if #lines == 0 and type(text) == "string" and text ~= "" then Line(text) end
 	if #lines == 0 then return end
-	return "Required:", INK_NO, lines
+	return "Missing Requirement:", INK_NO, lines
 end
 
 local function Mod(name) return ns.QModule and ns.QModule(name) end
@@ -339,6 +342,42 @@ end
 local function AreaName(area)
 	local name = C_Map and C_Map.GetAreaInfo and ns.Try(C_Map.GetAreaInfo, area)
 	return type(name) == "string" and name or ""
+end
+
+-- Who gives the quest, for its line in a list (QuestChain.lua; user, 2026-12-28):
+-- { name, zone, map, x, y }, two of a kind at most. An item that starts it: who
+-- drops it, when that is one or two, is where.
+function ns.QuestGivers(id)
+	local qdb = QuestieDB()
+	local by = qdb and Query(id, "startedBy")
+	local out = {}
+	if type(by) ~= "table" then return out end
+	local function Add(query, eid, item)
+		local name = query and ns.Try(query, eid, "name")
+		if type(name) ~= "string" then return end
+		local sp = Spot(ns.Try(query, eid, "spawns")) or {}
+		out[#out + 1] = { name = item and (item .. " (" .. name .. ")") or name, zone = sp.area and AreaName(sp.area) or "",
+			map = sp.map, x = sp.x, y = sp.y }
+		return true
+	end
+	for i, query in ipairs({ qdb.QueryNPCSingle or false, qdb.QueryObjectSingle or false }) do
+		local n = 0
+		for _, eid in pairs(type(by[i]) == "table" and by[i] or {}) do
+			if n < 2 and Add(query, eid) then n = n + 1 end
+		end
+	end
+	for _, item in pairs(type(by[3]) == "table" and by[3] or {}) do
+		local query = qdb.QueryItemSingle
+		local name = query and ns.Try(query, item, "name")
+		if type(name) == "string" then
+			local drops, some = ns.Try(query, item, "npcDrops"), false
+			if type(drops) == "table" and #drops <= 2 then
+				for _, npc in ipairs(drops) do some = Add(qdb.QueryNPCSingle, npc, name) or some end
+			end
+			if not some then out[#out + 1] = { name = name, zone = "Item" } end
+		end
+	end
+	return out
 end
 
 -- Who gives the quest and who takes it in, as lines for the page: { text,
@@ -589,7 +628,7 @@ local function FillLines(pool, lines)
 		b.text:SetText(l.text)
 		local ink = l.ink
 		b.text:SetTextColor(ink and ink[1] or BODY_R, ink and ink[2] or BODY_G, ink and ink[3] or BODY_B)
-		b.way, b.quest, b.gap, b.indent, b.back = l.way, l.quest, l.gap, l.indent, l.back
+		b.way, b.quest, b.gap, b.back = l.way, l.quest, l.gap, l.back
 		b:EnableMouse((l.way or l.quest) and true or false)
 		b:Show()
 	end
@@ -707,12 +746,11 @@ local function Layout()
 			if b:IsShown() then
 				any = true
 				y = y + (b.gap or 0)
-				local x = b.indent or 0
-				b.text:SetWidth(w - x)
+				b.text:SetWidth(w)
 				local h = math.max(1, b.text:GetStringHeight())
-				b:SetSize(w - x, h)
+				b:SetSize(w, h)
 				b:ClearAllPoints()
-				b:SetPoint("TOPLEFT", box.content, "TOPLEFT", x, -y)
+				b:SetPoint("TOPLEFT", box.content, "TOPLEFT", 0, -y)
 				y = y + h + 2
 			end
 		end
@@ -721,7 +759,7 @@ local function Layout()
 	Lines(box.backLines, 6)
 	Place(box.title, 4)
 	Place(box.status, (box.needLines[1] and box.needLines[1]:IsShown()) and 2 or 10)
-	Lines(box.needLines, 8)
+	Lines(box.needLines, 18)
 	Place(box.objectives, 16)
 	Place(box.whereHeader, 6)
 	Lines(box.whereLines, 14)

@@ -4,7 +4,8 @@
 -- of the zone table (hover: its chain, click: the quest page), with how many
 -- are available and a bar of the zone's quests done, its XP inside. On a
 -- continent the zone is not marked on the map (user, 2026-12-12: the tries
--- at an outline or a fill spoilt the map).
+-- at an outline or a fill spoilt the map). Without the map's side panel it is
+-- opened by a button on the map, never by itself (user, 2026-12-28).
 local _, ns = ...
 -- Run once the saved settings are read, not at all while turned off (Guard.lua).
 ns.Run(function()
@@ -15,7 +16,8 @@ local REFRESH_AFTER = 30   -- seconds: the quest data collected again at most th
 local THROTTLE = 0.1
 
 local shownMap, collectedAt = nil, nil
-local lastMap, dismissed            -- the map the list was set for; the zone whose list you closed
+local lastMap                       -- the map the list was set for
+local opened, button = false, nil   -- without the side panel: you opened the list; its button
 local restOn, restSince             -- the zone under the mouse, since when
 local REST = 0.25                   -- seconds on a zone before its list shows (not every zone passed over)
 
@@ -235,6 +237,43 @@ local function Hide()
 	if list then list:Hide() end
 end
 
+-- The button, in the map's upper right corner: left of Professions Assistant's,
+-- or of its list. Without the side panel only, there a tab opens the list.
+-- some: the zone has quests; nil: as it was.
+local function PaintButton(some)
+	if not button then
+		if some == nil then return end
+		button = ns.Look.Button(UIParent, 70, 24, "Quests")
+		button:SetFrameStrata("FULLSCREEN_DIALOG")
+		button:SetScript("OnClick", function()
+			GameTooltip:Hide()
+			opened = not opened
+			again, shownMap = shownMap, nil
+			if not opened then
+				byTab = true
+				if list then list:Hide() end
+				byTab = false
+			end
+		end)
+		button:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+			GameTooltip:SetText("Quest Assistant", 1, 1, 1)
+			GameTooltip:Show()
+		end)
+		button:SetScript("OnLeave", GameTooltip_Hide)
+	end
+	if some ~= nil then button:SetEnabled(some) end
+	local show = WorldMapFrame:IsShown() and shownMap ~= nil and not Panel()
+	button:SetShown(show)
+	if not show then return end
+	local at, corner
+	if RecipeAssistant_MapCorner then at, corner = RecipeAssistant_MapCorner() end
+	button:ClearAllPoints()
+	if at then button:SetPoint("TOPRIGHT", at, "TOPLEFT", -4, 0)
+	else button:SetPoint("TOPRIGHT", WorldMapFrame.ScrollContainer or WorldMapFrame, "TOPRIGHT", -8, -8) end
+	return at, corner
+end
+
 -- In the side panel when it is open (false: the quest log's tab is chosen);
 -- else right of the map where there is room (user: "there is room"); on a
 -- map filling the screen, in its own right edge.
@@ -268,15 +307,17 @@ local function Place(p)
 	if right and right + w + 2 <= screenAtMap then
 		p:SetPoint("TOPLEFT", f, "TOPRIGHT", 2, 0)
 	else
-		-- Professions Assistant's list, or its button, is in that corner
-		local at, corner, x, y
-		if RecipeAssistant_MapCorner then at, corner, x, y = RecipeAssistant_MapCorner() end
-		if at then p:SetPoint("TOPRIGHT", at, corner, x, y)
+		-- under the buttons: Professions Assistant's is right of ours, or its
+		-- list is
+		local at, corner = PaintButton()
+		if at and corner == "BOTTOMRIGHT" then p:SetPoint("TOPRIGHT", at, "BOTTOMRIGHT", 0, -6)
+		elseif button then p:SetPoint("TOPRIGHT", button, "BOTTOMRIGHT", 0, -6)
 		else p:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -60) end
 	end
 end
 -- Professions Assistant: its list came or went
 function QuestAssistant_PlaceMapList()
+	PaintButton()
 	if list and list:IsShown() and not Panel() then Place(list) end
 end
 
@@ -285,7 +326,7 @@ local function Show(map)
 	if not (ns.MapQuestList and ns.MapZone) then return end
 	if not ns.QuestieReady() then questieAwaited = true end
 	local area = AreaOf(map)
-	if not area or area == dismissed then Hide() return end
+	if not area then Hide() PaintButton() return end
 	local now = GetTime()
 	local refresh = not collectedAt or now - collectedAt > REFRESH_AFTER
 	if refresh then collectedAt = now end
@@ -295,8 +336,18 @@ local function Show(map)
 		z = { area = area, name = (info and info.name) or ("Zone " .. area), quests = {}, soon = {}, dungeon = false }
 	end
 	local panel = Panel()
-	local fit = panel and { w = math.floor(panel:GetWidth()), h = math.floor(panel:GetHeight()) } or nil
+	if panel then opened = false end
 	shownMap = map
+	PaintButton(ns.ZoneHasQuests(z))
+	if not panel and not opened then   -- the button only
+		placedIn, emptyZone = false, false
+		byTab = true
+		if list then list:Hide() end
+		byTab = false
+		PaintTabs()
+		return
+	end
+	local fit = panel and { w = math.floor(panel:GetWidth()), h = math.floor(panel:GetHeight()) } or nil
 	byTab = true   -- hidden while being set (the log's tab, or nothing to list): not by you
 	list = ns.MapQuestList(z, Place, fit)
 	byTab = false
@@ -304,14 +355,14 @@ local function Show(map)
 	if not list.qaHooked then
 		list.qaHooked = true
 		-- Closed with its X: in the side panel, back to the quest log's tab;
-		-- beside the map, that zone's list stays shut until another is chosen.
+		-- else it stays shut until the button is pressed.
 		list:HookScript("OnHide", function()
 			if byTab or not (WorldMapFrame:IsShown() and shownMap) then return end
 			if Panel() then
 				if type(QuestAssistantDB) == "table" then QuestAssistantDB.mapTab = "log" end
 				PaintTabs()
 			else
-				dismissed = AreaOf(shownMap)
+				opened = false
 			end
 		end)
 	end
@@ -351,7 +402,6 @@ local function MakeTabs()
 			-- Recipe Assistant's drop list beside these tabs goes away too
 			if RecipeAssistant_MapPanelHide then pcall(RecipeAssistant_MapPanelHide) end
 			if type(QuestAssistantDB) == "table" then QuestAssistantDB.mapTab = d.key end
-			dismissed = nil
 			if d.key == "log" then
 				byTab = true
 				if list then list:Hide() end
@@ -364,6 +414,78 @@ local function MakeTabs()
 		t:Hide()
 		tabs[d.key] = t
 	end
+end
+
+-- ------------------------------------------------------------ where a quest is taken
+-- The quest under the mouse in a list: a beating "!" on the map where it is taken
+-- (user, 2026-12-28), on the map of its zone or of the continent. UIParent's, only placed
+-- over the map (a child of it taints it), under the lists.
+local marks = {}
+local function MarkAt(i, map, x, y)
+	local sc = WorldMapFrame.ScrollContainer
+	local canvas = sc and sc.Child
+	local on = WorldMapFrame:GetMapID()
+	if not (canvas and on) then return end
+	if map ~= on then
+		local ok, x1, x2, y1, y2 = pcall(C_Map.GetMapRectOnMap, map, on)
+		if not (ok and x1 and x2 and y1 and y2 and x2 > x1 and y2 > y1) then return end
+		x, y = x1 + x * (x2 - x1), y1 + y * (y2 - y1)
+	end
+	if x < 0 or x > 1 or y < 0 or y > 1 then return end
+	local m = marks[i]
+	if not m then
+		m = CreateFrame("Frame", nil, UIParent)
+		m:SetFrameStrata("FULLSCREEN_DIALOG")
+		m:SetFrameLevel(0)
+		m:SetSize(34, 34)
+		local t = m:CreateTexture(nil, "ARTWORK")
+		t:SetAllPoints()
+		t:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
+		local beat = m:CreateAnimationGroup()
+		beat:SetLooping("BOUNCE")
+		local a = beat:CreateAnimation("Alpha")
+		a:SetFromAlpha(1)
+		a:SetToAlpha(0.35)
+		a:SetDuration(0.5)
+		m.beat = beat
+		marks[i] = m
+	end
+	local by = canvas:GetEffectiveScale() / m:GetEffectiveScale()
+	m:ClearAllPoints()
+	m:SetPoint("CENTER", canvas, "TOPLEFT", x * canvas:GetWidth() * by, -y * canvas:GetHeight() * by)
+	m:Show()
+	m.beat:Play()
+	-- the map enlarged and that place out of sight
+	local cx, cy = m:GetCenter()
+	local k = sc:GetEffectiveScale() / m:GetEffectiveScale()
+	if cx and sc:GetLeft() and (cx < sc:GetLeft() * k or cx > sc:GetRight() * k
+		or cy < sc:GetBottom() * k or cy > sc:GetTop() * k) then m:Hide() end
+end
+
+-- spots: { map, x, y } in hundredths each (ns.QuestGivers); nil: none.
+function ns.MapMarks(spots)
+	for _, m in ipairs(marks) do
+		m.beat:Stop()
+		m:Hide()
+	end
+	if not (spots and WorldMapFrame and WorldMapFrame:IsShown()) then return end
+	local ok, err = pcall(function()
+		for i, s in ipairs(spots) do
+			if s.map and s.x and s.y then MarkAt(#marks >= i and i or #marks + 1, s.map, s.x / 100, s.y / 100) end
+		end
+	end)
+	if not ok then Report(err) end
+end
+
+-- One of them lies under that frame.
+function ns.MapMarkUnder(f)
+	local by = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+	for _, m in ipairs(marks) do
+		local x, y = m:GetCenter()
+		if m:IsShown() and x and f:GetLeft() and x > f:GetLeft() * by - 17 and x < f:GetRight() * by + 17
+			and y > f:GetBottom() * by - 17 and y < f:GetTop() * by + 17 then return true end
+	end
+	return false
 end
 
 -- ------------------------------------------------------------ driving it
@@ -398,15 +520,14 @@ driver:SetScript("OnUpdate", function(_, dt)
 		seenX, seenY, seenPanel, seenLog = cx, cy, panelNow, logNow
 		local want
 		if map ~= lastMap then
-			lastMap, restOn, dismissed = map, nil, nil
+			lastMap, restOn = map, nil
 			want = Active(map)
-			if not want then Hide() end
+			if not want then Hide() PaintButton() end
 		end
 		local h = Hovered(map)
 		if h ~= restOn then
 			restOn, restSince = h, GetTime()
 		elseif h and GetTime() - restSince >= REST and h ~= shownMap then
-			dismissed = nil
 			want = h
 		end
 		-- The side panel opened or closed: the list moves into it or out.
@@ -436,12 +557,14 @@ local function Hook()
 	if not WorldMapFrame then return end
 	MakeTabs()
 	WorldMapFrame:HookScript("OnShow", function()
-		shownMap, lastMap, dismissed = nil, nil, nil
+		shownMap, lastMap, opened = nil, nil, false
 		driver:Show()
 	end)
 	WorldMapFrame:HookScript("OnHide", function()
 		driver:Hide()
 		Hide()
+		ns.MapMarks()
+		PaintButton()
 		PaintTabs()
 	end)
 	if WorldMapFrame:IsShown() then driver:Show() end

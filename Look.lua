@@ -27,7 +27,46 @@ function ns.Box(f, solid)
 	local base = f:CreateTexture(nil, "BACKGROUND", nil, -8)
 	base:SetAllPoints(f)
 	Look.Paint(base, Look.GROUND, solid and 1 or Look.GLASS)
+	f.ground = base
 	return Look.Edge(f, 0, Look.BRONZE), Look.Edge(f, 3, Look.RIM)
+end
+
+-- The game's own picture behind its quest log, in our blue (user, 2026-12-28: a plain
+-- ground was dull; then on every tab beside the map). It is very dark, a blue
+-- laid over it would hide it: so its light alone, tinted, twice, on a ground darker
+-- than our windows', which it brings back to about theirs. Without a picture
+-- the ground is the windows'. On f, over its ground (base), as large as at;
+-- gives what looks again whether the game has put another one.
+local UNDER, TINT = { 0.004, 0.016, 0.024 }, { 0.20, 0.50, 0.65 }
+function ns.MapPicture(f, base, at)
+	local two, last = {}, nil
+	for i = 1, 2 do
+		two[i] = f:CreateTexture(nil, "BACKGROUND", nil, i - 8)
+		two[i]:SetPoint("TOPLEFT", at or f, "TOPLEFT")
+		two[i]:SetPoint("BOTTOMRIGHT", at or f, "BOTTOMRIGHT")
+		two[i]:Hide()
+	end
+	return function()
+		local from = QuestScrollFrame and QuestScrollFrame.Background
+		local atlas = from and from.GetAtlas and from:GetAtlas()
+		local file = from and not atlas and from:GetTexture() or nil
+		local now = atlas or file
+		if now == last then return end
+		last = now
+		Look.Paint(base, now and UNDER or Look.GROUND)
+		for _, t in ipairs(two) do
+			if atlas then
+				t:SetAtlas(atlas)
+			elseif file then
+				t:SetTexture(file)
+				t:SetTexCoord(from:GetTexCoord())
+			end
+			t:SetDesaturated(true)
+			t:SetVertexColor(unpack(TINT))
+			t:SetBlendMode("ADD")
+			t:SetShown(now ~= nil)
+		end
+	end
 end
 
 -- A window with its name in a bar on top, a thin line under it; gives the

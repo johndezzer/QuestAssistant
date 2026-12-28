@@ -485,7 +485,7 @@ function ns.MapZone(area, refresh)
 	return mapZones[area]
 end
 
--- The hover preview of a zone's quests: a small table beside the list (defined below RowGrid).
+-- The hover preview of a zone's quests: its quest list, until the mouse leaves (below).
 local ZoneRowTip, ZoneTipHide
 
 -- The table's columns, in x from the list's left edge (ZT_W wide): zone | levels | quests | XP | elite | dungeon | taken | done.
@@ -500,6 +500,10 @@ local ZoneRowTip, ZoneTipHide
 -- content"): ZoneColumns sets these on every fill; the numbers here only
 -- start it off.
 local ZT_W, ZT_ROW, ZT_HEAD = 440, 20, 22
+-- A zone's or a quest's own row: twice the room over and under its text (12 high)
+-- that a head's or a group's row (ZT_ROW) has (user, 2026-12-28: the items inside
+-- the tables only).
+local ZT_ITEM = 2 * ZT_ROW - 12
 local ZT_SPLIT = { 184, 272, 328, 384, 412, 440, 490 }      -- the column borders
 local ZT_COLS = #ZT_SPLIT + 1
 local ZT_LVL_MID = (ZT_SPLIT[1] + ZT_SPLIT[2]) / 2
@@ -682,7 +686,7 @@ end
 
 -- Rows as tall as the zone table's, with its lines (user: the quest list and
 -- the chain panel the same height and borders as the table on the left).
-local QL_W, QL_LINE, QL_MAX = 340, ZT_ROW, 22   -- list width (until filled), line height, lines before it scrolls
+local QL_W, QL_LINE, QL_MAX = 340, ZT_ITEM, 440   -- list width (until filled), line height, its height before it scrolls
 local QL_W_MAX = 480 -- the widest the list grows to its lines
 
 -- The table's grid on a row: a line under it, both side edges, and a stripe
@@ -707,7 +711,7 @@ local function RowGrid(f, head, map)
 		l:SetPoint("BOTTOM" .. side)
 	end
 end
-ns.RowGrid, ns.ROW_H = RowGrid, ZT_ROW
+ns.RowGrid, ns.ROW_H, ns.ITEM_H = RowGrid, ZT_ROW, ZT_ITEM
 
 -- A column's name and the line before it, on a head row (f); in the zone
 -- table's head colour. Placed by the caller.
@@ -758,217 +762,6 @@ end
 
 local function BesideX() return 3 end
 
--- Hover a zone: its quests as a table beside the window (user: row height,
--- borders and the look of the tables, not a plain tooltip). Only to look at:
--- a click on the zone opens the clickable list.
-local TIP_W, TIP_MAX = 340, 30
-local zoneTip
-
-local function TipRow(i)
-	local r = zoneTip.rows[i]
-	if r then return r end
-	r = CreateFrame("Frame", nil, zoneTip)
-	r:SetHeight(ZT_ROW)
-	local top = zoneTip.top or 44
-	r:SetPoint("TOPLEFT", zoneTip, "TOPLEFT", 8, -top - (i - 1) * ZT_ROW)
-	r:SetPoint("TOPRIGHT", zoneTip, "TOPRIGHT", -8, -top - (i - 1) * ZT_ROW)
-	r.band = r:CreateTexture(nil, "BACKGROUND", nil, 1)
-	r.band:SetAllPoints(r)
-	r.band:SetColorTexture(1, 0.82, 0.1, 0.05)   -- in your log: the tracker's yellow
-	RowGrid(r)
-	r.elite = r:CreateTexture(nil, "ARTWORK")
-	r.elite:SetSize(ZT_ROW, ZT_ROW)
-	r.elite:SetPoint("LEFT", 2, 0)
-	r.dungeon = r:CreateTexture(nil, "ARTWORK")
-	r.dungeon:SetSize(ZT_ROW, ZT_ROW)
-	r.dungeon:SetPoint("LEFT", 22, 0)
-	r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	r.text:SetPoint("LEFT", 46, 0)
-	r.text:SetPoint("RIGHT", -44, 0)
-	r.text:SetJustifyH("LEFT")
-	r.text:SetWordWrap(false)
-	r.log = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	r.log:SetPoint("RIGHT", -4, 0)
-	r.log:SetJustifyH("CENTER")
-	r.log:SetTextColor(0.75, 0.75, 0.75)
-	-- The line before the status column.
-	r.div = r:CreateTexture(nil, "BORDER")
-	r.div:SetColorTexture(unpack(ns.COL_LINE))
-	r.div:SetWidth(1)
-	r.div:Hide()
-	zoneTip.rows[i] = r
-	return r
-end
-
-local function MakeZoneTip()
-	zoneTip = CreateFrame("Frame", nil, UIParent)
-	zoneTip:SetFrameStrata("TOOLTIP")
-	zoneTip:SetClampedToScreen(true)
-	zoneTip:SetWidth(TIP_W)
-	-- The quest list's look, as it opens in the same place (user,
-	-- 2026-12-08: the hover showed a different background).
-	zoneTip.title = ns.Titled(zoneTip)
-	zoneTip.title:SetWidth(TIP_W - 24)
-	zoneTip.hint = zoneTip:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	zoneTip.hint:SetPoint("TOPLEFT", 12, -ns.BAR - 6)
-	zoneTip.hint:SetTextColor(0.5, 0.8, 1)
-	zoneTip.hint:SetText("Click: quest list   Right-click: map")
-	zoneTip.rows = {}
-	zoneTip.head = ns.StatusHead(zoneTip)
-	if zoneWin then zoneWin:HookScript("OnHide", function() zoneTip:Hide() end) end
-	zoneTip:Hide()
-end
-
-function ns.ZoneTipFrame()
-	if not zoneTip then MakeZoneTip() end
-	return zoneTip
-end
-
-function ZoneTipHide()
-	if zoneTip then zoneTip:Hide() end
-end
-
--- The preview's lines for zone z (its quests for you; hint: the second line
--- in place of the table's hint). Placed by the caller: beside the table
--- (ZoneRowTip), beside the world map (MapZones.lua).
-function ns.FillZoneTip(z, hint, owner)
-	if not zoneTip then MakeZoneTip() end
-	-- Owned by the world map while it shows there (above it even when it
-	-- fills the screen), at the size it has beside the table.
-	local parent = owner or UIParent
-	if zoneTip:GetParent() ~= parent then
-		zoneTip:SetParent(parent)
-		zoneTip:SetFrameStrata("TOOLTIP")
-	end
-	zoneTip:SetScale(UIParent:GetEffectiveScale() / parent:GetEffectiveScale())
-	GameTooltip:Hide()
-	zoneTip.title:SetText(z.name)
-	-- The second line: the table's hint, or (the world map) what is said in its place.
-	-- Beside the table: no hint line (user, 2026-12-12: "remove the text"),
-	-- the quests right under the title.
-	zoneTip.hint:SetText(hint or "")
-	zoneTip.hint:SetTextColor(1, 1, 1)
-	zoneTip.hint:SetShown(hint and true or false)
-	local top = ns.BAR + (hint and 24 or 5)
-	local n = math.min(#z.quests, TIP_MAX)
-	-- The status column's name over the rows, when one of them has a status.
-	local hasStatus = false
-	for i = 1, n do hasStatus = hasStatus or (z.quests[i].taken and true or false) end
-	zoneTip.head:SetShown(hasStatus)
-	if hasStatus then
-		zoneTip.head:ClearAllPoints()
-		zoneTip.head:SetPoint("TOPLEFT", zoneTip, "TOPLEFT", 8, -top)
-		zoneTip.head:SetPoint("TOPRIGHT", zoneTip, "TOPRIGHT", -8, -top)
-		top = top + ZT_ROW
-	end
-	for i, r in ipairs(zoneTip.rows) do
-		r:ClearAllPoints()
-		r:SetPoint("TOPLEFT", zoneTip, "TOPLEFT", 8, -top - (i - 1) * ZT_ROW)
-		r:SetPoint("TOPRIGHT", zoneTip, "TOPRIGHT", -8, -top - (i - 1) * ZT_ROW)
-	end
-	zoneTip.top = top
-	local more = #z.quests - n
-	local slots = z.dungeon and 0 or ListSlots(z.quests, n, z.dungeon)
-	local textX = slots == 2 and 46 or slots == 1 and 26 or 6
-	for i = 1, n do
-		local q, r = z.quests[i], TipRow(i)
-		-- Its right end below, once the widest is known.
-		r.text:ClearAllPoints()
-		r.text:SetPoint("LEFT", textX, 0)
-		if z.dungeon then
-			r.elite:Hide()
-			r.dungeon:Hide()
-		elseif ns.SetQuestMarks then
-			ns.SetQuestMarks(r.elite, r.dungeon, q.id, z.dungeon)
-			if ns.MarksAt then ns.MarksAt(r.elite, r.dungeon, slots, 2) end
-		end
-		r.text:SetText(LevelHex(q.level, q.id) .. "[" .. q.level .. "] " .. q.name .. "|r")
-		r.log:SetText(q.taken and ACTIVE or "")
-		r.band:SetShown(q.taken and true or false)
-		r.stripe:SetShown(i % 2 == 0 and not q.taken)
-		r:Show()
-	end
-	local shown = n
-	if more > 0 then
-		shown = n + 1
-		local r = TipRow(shown)
-		r.elite:Hide()
-		r.dungeon:Hide()
-		r.text:ClearAllPoints()
-		r.text:SetPoint("LEFT", textX, 0)
-		r.text:SetText(("|cff999999... %d more|r"):format(more))
-		r.log:SetText("")
-		r.band:Hide()
-		r.stripe:SetShown(shown % 2 == 0)
-		r:Show()
-	end
-	for i = shown + 1, #zoneTip.rows do zoneTip.rows[i]:Hide() end
-	-- As wide as its widest line, as the quest list (user, 2026-12-08).
-	local textW, logW = 0, hasStatus and TextW(zoneTip.head.log) or 0
-	for i = 1, shown do
-		textW = math.max(textW, TextW(zoneTip.rows[i].text))
-		logW = math.max(logW, TextW(zoneTip.rows[i].log))
-	end
-	-- The status in a column of its own: as wide as it, its line on every
-	-- row, a status or not (user, 2026-12-20).
-	local colW = logW > 0 and (logW + 12) or 0
-	if hasStatus then zoneTip.head:SetColumn(colW) end
-	local reserve = logW > 0 and (colW + 10) or 6
-	local W = textX + textW + reserve + 16
-	W = math.max(W, 14 + TextW(zoneTip.title) + 14, (hint and TextW(zoneTip.hint) + 20 or 0))
-	W = math.min(math.ceil(W), QL_W_MAX)
-	for i = 1, shown do
-		local r = zoneTip.rows[i]
-		r.text:SetPoint("RIGHT", -reserve, 0)
-		r.log:SetWidth(colW > 0 and colW or 1)
-		r.div:ClearAllPoints()
-		if colW > 0 then
-			r.div:SetPoint("TOPRIGHT", r, "TOPRIGHT", -(4 + colW + 2), 0)
-			r.div:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", -(4 + colW + 2), 0)
-			r.div:Show()
-		else
-			r.div:Hide()
-		end
-	end
-	zoneTip:SetWidth(W)
-	zoneTip.title:SetWidth(W - 28)
-	zoneTip:SetHeight(top + math.max(1, shown) * ZT_ROW + 10)
-end
-
-function ZoneRowTip(self)
-	local z = self.zone
-	if not z then return end
-	-- One of the two beside the table, the later one in place of the other
-	-- (user, 2026-12-08: list and preview showed at once). The quest list
-	-- open: its own zone gives no preview; another zone, the mouse resting
-	-- on it a moment (not just passing over on its way to the list), shuts
-	-- the list and previews that zone.
-	local p = zoneWin and zoneWin.quests
-	if p and p:IsShown() then
-		if p.zone and p.zone.area == z.area then return end
-		local row = self
-		C_Timer.After(0.3, function()
-			if row.zone == z and row:IsShown() and row:IsMouseOver() and p:IsShown() then
-				p:Hide()
-				ZoneRowTip(row)
-			end
-		end)
-		return
-	end
-	ns.FillZoneTip(z)
-	local W = zoneTip:GetWidth()
-	-- Beside the window, where the quest list opens.
-	zoneTip:ClearAllPoints()
-	local right = zoneWin:GetRight()
-	local screen = UIParent:GetWidth() * UIParent:GetEffectiveScale() / zoneWin:GetEffectiveScale()
-	if right and right + W + 2 > screen then
-		zoneTip:SetPoint("TOPRIGHT", zoneWin, "TOPLEFT", -BesideX(), 0)
-	else
-		zoneTip:SetPoint("TOPLEFT", zoneWin, "TOPRIGHT", BesideX(), 0)
-	end
-	zoneTip:Show()
-end
-
 local FillZoneQuests   -- below; the search box refills the list
 
 -- The zone's quest list: beside the table (parent zoneWin), or (forMap)
@@ -976,7 +769,7 @@ local FillZoneQuests   -- below; the search box refills the list
 local function MakeZoneQuests(parent, forMap)
 	local p = CreateFrame("Frame", nil, parent or zoneWin)
 	p.forMap = forMap
-	p.headH = forMap and 24 or QL_LINE   -- a group head's height
+	p.headH = forMap and 24 or ZT_ROW   -- a group head's height
 	-- Under the title: (the map) the progress bar
 	-- of all the zone's quests for you done, the XP to get inside it (user,
 	-- 2026-12-12: "not everything on one line"); then the search box.
@@ -1058,6 +851,7 @@ local function MakeZoneQuests(parent, forMap)
 	p:HookScript("OnHide", function()
 		ns.HideQuestChain()
 		if ns.HideListQuest then ns.HideListQuest() end
+		p.peek = nil
 		p.find = ""
 		p.search:SetText("")
 		p.search:ClearFocus()
@@ -1068,8 +862,8 @@ end
 
 
 -- A group head in the quest list ("Quests", "Hidden"): a click opens it and
--- shuts the one that was open (user, 2026-12-28: an accordion). DB.questPart: the
--- open one's key, false: all shut, nil: "Quests".
+-- shuts the one that was open (user, 2026-12-28: an accordion). p.part: the open
+-- one's key, "shut": all shut, nil: "Quests".
 local function QuestHead(p, i)
 	p.heads = p.heads or {}
 	local h = p.heads[i]
@@ -1102,12 +896,7 @@ local function QuestHead(p, i)
 		h.divs[d]:Hide()
 	end
 	h:SetScript("OnClick", function(self)
-		if self.key == "qSoonOpen" then
-			p.soon = self.open and "shut" or "open"
-		else
-			p.soon = nil
-			DB.questPart = not self.open and self.key or false
-		end
+		p.part = self.open and "shut" or self.key
 		if p.zone then FillZoneQuests(p.zone, p) end
 	end)
 	p.heads[i] = h
@@ -1177,6 +966,27 @@ local function QuestMenu(owner, q)
 	end)
 end
 
+-- What the quest of a list's line waits for, one text each, for the panel beside the
+-- list (QuestChain.lua; user, 2026-12-28: a tooltip of its own lay over it); nil
+-- for one you can take.
+function ns.QuestWaits(line)
+	if not (line.quest and line.soon) then return end
+	local qdb, out = QModule("QuestieDB"), {}
+	local ok, needs = pcall(ns.QuestNeeds, line.quest)
+	for _, n in ipairs(ok and needs or {}) do
+		if n.oneOf and qdb then   -- one of a few will do
+			for i, q in ipairs(n.quests) do out[#out + 1] = (i > 1 and "or " or "") .. QuestTitle(qdb, q, true) end
+			if (n.more or 0) > 0 then out[#out + 1] = ("or %d more"):format(n.more) end
+		else
+			for _, it in ipairs(n.items or { n.text }) do out[#out + 1] = it end
+		end
+	end
+	-- Nothing it waits for: it is outside your levels (the cogwheel).
+	local my, level = UnitLevel("player") or 1, line.level
+	if #out == 0 and level and (level < my - Span("below") or level > my + Span("above")) then out[1] = "Level " .. line.level .. ": outside your levels" end
+	return out
+end
+
 local function QuestLine(p, i)
 	local b = p.lines[i]
 	if b then return b end
@@ -1197,10 +1007,10 @@ local function QuestLine(p, i)
 	-- Two mark columns (QuestChain.lua): elite skull, dungeon sign; empty
 	-- ones keep their room, so the names stay in line (user).
 	b.elite = b:CreateTexture(nil, "ARTWORK")
-	b.elite:SetSize(QL_LINE, QL_LINE)
+	b.elite:SetSize(ZT_ROW, ZT_ROW)
 	b.elite:SetPoint("LEFT", 18, 0)
 	b.dungeon = b:CreateTexture(nil, "ARTWORK")
-	b.dungeon:SetSize(QL_LINE, QL_LINE)
+	b.dungeon:SetSize(ZT_ROW, ZT_ROW)
 	b.dungeon:SetPoint("LEFT", 38, 0)
 	b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	b.text:SetPoint("LEFT", 60, 0)
@@ -1247,63 +1057,68 @@ local function QuestLine(p, i)
 	b:SetScript("OnEnter", function(self)
 		if not self.quest then return end
 		ns.ShowQuestChain(self, self.quest, p.zone and p.zone.dungeon, p)
-		-- "Not yet": what it waits for, left of the line (the chain is on the right).
-		if self.soon then
-			local okN, needs = pcall(ns.QuestNeeds, self.quest)
-			if not (okN and needs) then needs = {} end
-			-- Nothing it waits for: it is outside your levels (the cogwheel).
-			if #needs == 0 and self.level then
-				needs = { { text = "Level " .. self.level .. ": outside your levels" } }
-			end
-			if #needs > 0 then
-				GameTooltip:SetOwner(self, "ANCHOR_NONE")
-				GameTooltip:ClearAllPoints()
-				GameTooltip:SetPoint("TOPRIGHT", self, "TOPLEFT", -10, 0)
-				GameTooltip:AddLine("Required", 1, 0.82, 0)
-				for _, n in ipairs(needs) do
-					for _, it in ipairs(n.items or { n.text }) do
-						GameTooltip:AddLine("|TInterface\\RaidFrame\\ReadyCheck-NotReady:0|t " .. it, 1, 1, 1, true)
-					end
-				end
-				GameTooltip:Show()
-				self.tip = true
-			end
-		end
-	end)
-	b:SetScript("OnLeave", function(self)
-		if self.tip then
-			self.tip = nil
-			GameTooltip:Hide()
-		end
 	end)
 	p.lines[i] = b
 	return b
 end
 
+-- The zone's quests still to do that its table's row has not: worked out once per row.
+local function Others(z)
+	if not z.others then
+		z.others = {}
+		local qdb = QModule("QuestieDB")
+		if qdb and z.area then
+			pcall(AreaTotal, z.area, qdb)
+			local known = {}
+			for _, q in ipairs(z.quests) do known[q.id] = true end
+			for _, q in ipairs(z.soon or {}) do known[q.id] = true end
+			for _, id in ipairs(areaMine[z.area] or {}) do
+				if not known[id] and not (ns.QuestDone and ns.QuestDone(id)) and not OnQuest(id) then
+					local level = Try(qdb.QueryQuestSingle, id, "questLevel")
+					if type(level) ~= "number" or level <= 0 then level = Try(qdb.QueryQuestSingle, id, "requiredLevel") end
+					if type(level) ~= "number" or level <= 0 then level = 1 end
+					z.others[#z.others + 1] = { id = id, name = Try(qdb.QueryQuestSingle, id, "name") or ("Quest " .. id),
+						level = level, soon = true, other = true }
+				end
+			end
+		end
+	end
+end
+-- Whether its list has anything, for the map's button (MapZones.lua).
+function ns.ZoneHasQuests(z)
+	Others(z)
+	return #z.quests > 0 or #(z.soon or {}) > 0 or #z.others > 0
+end
+
+-- The groups' names in Questie's colours: red as what is not available there, grey as
+-- what is far below you (user, 2026-12-28).
+local HEAD_COLOR = { qSoonOpen = { 1, 0.10, 0.10 }, qHighOpen = { 1, 0.10, 0.10 }, qLowOpen = { 0.75, 0.75, 0.75 } }
+
 function FillZoneQuests(z, p)
 	p = p or zoneWin.quests
-	-- "Not yet" opens for the zone shown only, never saved: another zone
-	-- (or a /reload) folds it again (user, 2026-12-13: "fold it by default").
+	-- A zone always comes with its "Quests" open (user, 2026-12-28: shut once, they
+	-- stayed shut in every zone after it); what is opened or shut by hand holds for
+	-- the zone shown only, never saved.
 	local zoneKey = z.area or z.name
-	if p.soonZone ~= zoneKey then p.soon, p.soonZone = nil, zoneKey end
+	if p.partZone ~= zoneKey then p.part, p.partZone = nil, zoneKey end
+	DB.questPart = nil   -- where it was saved before
 	if type(DB.zoneFold) == "table" then   -- each folded by itself, before
-		for _, key in ipairs({ "qShown", "qSoonOpen", "qLowOpen", "qHidden" }) do DB.zoneFold[key] = nil end
+		for _, key in ipairs({ "qShown", "qSoonOpen", "qHighOpen", "qLowOpen", "qHidden" }) do DB.zoneFold[key] = nil end
 	end
-	local openKey = DB.questPart
-	if openKey == nil then openKey = "qShown" end
-	if p.soon then openKey = p.soon == "open" and "qSoonOpen" end
+	local openKey = p.part or "qShown"
 	p.zone = z
 	p.title:SetText(z.name)
 	local off = type(DB.questOff) == "table" and DB.questOff or {}
-	-- "Not yet": quests for you once something is done (a pre-quest, a
-	-- reputation...), the reason on the right (user, 2026-12-12). Folded
-	-- until opened.
-	-- "Low level": below your levels (the cogwheel), folded at first like
-	-- "Not yet" (user, 2026-12-12: "Not yet" only for what is above).
-	local groups = { { key = "qShown", name = "Quests" }, { key = "qSoonOpen", name = "Not yet" },
-		{ key = "qLowOpen", name = "Low level" }, { key = "qHidden", name = "Hidden" } }
+	-- "Not yet" was two things in one (user, 2026-12-28): "Missing Requirement", as
+	-- Questie names it, quests of your levels for you once something is done (a
+	-- pre-quest, a reputation...), and "High level", above your levels (the cogwheel),
+	-- whatever else they wait for. "Low level": below them. Folded until opened.
+	local shown, missing = { key = "qShown", name = "Quests" }, { key = "qSoonOpen", name = "Missing Requirement" }
+	local high, low = { key = "qHighOpen", name = "High level" }, { key = "qLowOpen", name = "Low level" }
+	local hidden = { key = "qHidden", name = "Hidden" }
+	local groups = { shown, missing, high, low, hidden }
 	local find = p.find or ""
-	-- A chain's later steps are not "Not yet" when one of its quests is in
+	-- A chain's later steps are not among those to wait for when one of its quests is in
 	-- the list or the log already: its line shows the step (user, 2026-12-12).
 	local open = {}
 	for _, q in ipairs(z.quests) do open[q.id] = true end
@@ -1321,35 +1136,17 @@ function FillZoneQuests(z, p)
 		return find == "" or (q.name or ""):lower():find(find, 1, true) ~= nil
 	end
 	for _, q in ipairs(z.quests) do
-		local g = off[q.id] and groups[4] or groups[1]
+		local g = off[q.id] and hidden or shown
 		if Match(q) then g[#g + 1] = q end
 	end
-	-- "Not yet" holds every quest of the zone for you
+	-- The three hold every other quest of the zone for you
 	-- still to do, any level (user, 2026-12-12: "where are the unavailable
 	-- ones?"); hover one for why. Worked out once per zone row.
 	-- In the zone table's list too: its "Done 50 / 56" left 4 quests nowhere
 	-- (user, 2026-12-12).
 	local notYet = z.soon or {}
 	do
-		if not z.others then
-			z.others = {}
-			local qdb = QModule("QuestieDB")
-			if qdb and z.area then
-				pcall(AreaTotal, z.area, qdb)
-				local known = {}
-				for _, q in ipairs(z.quests) do known[q.id] = true end
-				for _, q in ipairs(z.soon or {}) do known[q.id] = true end
-				for _, id in ipairs(areaMine[z.area] or {}) do
-					if not known[id] and not (ns.QuestDone and ns.QuestDone(id)) and not OnQuest(id) then
-						local level = Try(qdb.QueryQuestSingle, id, "questLevel")
-						if type(level) ~= "number" or level <= 0 then level = Try(qdb.QueryQuestSingle, id, "requiredLevel") end
-						if type(level) ~= "number" or level <= 0 then level = 1 end
-						z.others[#z.others + 1] = { id = id, name = Try(qdb.QueryQuestSingle, id, "name") or ("Quest " .. id),
-							level = level, soon = true, other = true }
-					end
-				end
-			end
-		end
+		Others(z)
 		if #z.others > 0 then
 			notYet = {}
 			for _, q in ipairs(z.soon or {}) do notYet[#notYet + 1] = q end
@@ -1357,9 +1154,10 @@ function FillZoneQuests(z, p)
 			SortQuests(notYet)
 		end
 	end
-	local lowBelow = (UnitLevel("player") or 1) - Span("below")
+	local my = UnitLevel("player") or 1
+	local lowBelow, highAbove = my - Span("below"), my + Span("above")
 	for _, q in ipairs(notYet) do
-		local g = off[q.id] and groups[4] or (q.level < lowBelow and groups[3]) or groups[2]
+		local g = off[q.id] and hidden or (q.level < lowBelow and low) or (q.level > highAbove and high) or missing
 		if Match(q) and not ChainOpen(q) then g[#g + 1] = q end
 	end
 	-- The sign columns the shown lines need (0, 1 or 2), the names after them.
@@ -1371,12 +1169,23 @@ function FillZoneQuests(z, p)
 	local slots = z.dungeon and 0 or ListSlots(shownQ, #shownQ, z.dungeon)
 	local left = slots == 2 and 60 or slots == 1 and 40 or 20
 	local y, k = 0, 0
+	-- As tall as there is room under the window's top before it scrolls. Under a
+	-- resting mouse it can't be scrolled: the open group is cut instead, so that
+	-- the groups under it are in sight (user, 2026-12-28).
+	local tallest = p.forMap and QL_MAX or math.max(QL_MAX, (zoneWin:GetTop() or 0) - p.top - 20)
+	local most = math.huge
+	if p.peek then
+		local heads = 0
+		for _, g in ipairs(groups) do if #g > 0 then heads = heads + 1 end end
+		most = math.max(2, math.floor((tallest - heads * p.headH) / QL_LINE))
+	end
 	for gi, g in ipairs(groups) do
 		local h = QuestHead(p, gi)
 		h:Hide()
 		if #g > 0 then
 			h.key = g.key
 			h.text:SetText(g.name .. " (" .. #g .. ")")
+			h.text:SetTextColor(unpack(HEAD_COLOR[g.key] or ns.Look.GOLD))
 			local folded = find == "" and g.key ~= openKey   -- searching: everything found shows
 			SetFoldIcon(h.fold, folded)
 			h.open = not folded
@@ -1386,9 +1195,11 @@ function FillZoneQuests(z, p)
 			h:Show()
 			y = y + p.headH
 			if not folded then
-				for _, q in ipairs(g) do
+				for i, q in ipairs(g) do
 					k = k + 1
 					local b = QuestLine(p, k)
+					local cut = #g > most and i == most   -- this line: how many more
+					b.check:SetShown(not cut)
 					b.quest = q.id
 					b.name = q.name
 					b:ClearAllPoints()
@@ -1414,17 +1225,29 @@ function FillZoneQuests(z, p)
 					b.step:SetText(st and (st .. " / " .. tot) or "")
 					b.log:SetText(q.taken and ACTIVE or "")
 					b.check:SetChecked(not off[q.id])
-					b:SetAlpha((off[q.id] and 0.6) or (q.soon and 0.75) or 1)
+					-- One you can't take yet in full colour: dimmed, its orange
+					-- was a brown (user, 2026-12-28).
+					b:SetAlpha(off[q.id] and 0.6 or 1)
 					b.stripe:SetShown(not p.forMap and k % 2 == 0)
 					b:Show()
 					y = y + QL_LINE
+					if cut then
+						b.quest = nil
+						b.elite:Hide()
+						b.dungeon:Hide()
+						b.text:SetText(("|cff999999... %d more|r"):format(#g - i + 1))
+						b.step:SetText("")
+						b.log:SetText("")
+						b:SetAlpha(1)
+						break
+					end
 				end
 			end
 		end
 	end
 	for i = k + 1, #p.lines do p.lines[i]:Hide() end
 	-- In the map's side panel (MapZones.lua) the list has that panel's height.
-	local fits = y <= QL_MAX * QL_LINE
+	local fits = y <= tallest
 	if p.fitHeight then fits = y <= p.fitHeight - p.top - 10 end
 	-- As wide as its widest line (user, 2026-12-08: "widths by content"),
 	-- the status after it, and no narrower than the title bar and the hint.
@@ -1551,7 +1374,7 @@ function FillZoneQuests(z, p)
 	end
 	p.scroll:SetPoint("BOTTOMRIGHT", fits and -8 or -28, inset)
 	p.content:SetSize(W - edge, math.max(10, y))
-	p:SetHeight(p.top + (p.empty and 0 or math.max(QL_LINE, math.min(y, QL_MAX * QL_LINE))) + 10)
+	p:SetHeight(p.top + (p.empty and 0 or math.max(ZT_ROW, math.min(y, tallest))) + 10)
 	if p.forMap then   -- placed by MapZones.lua (false: kept hidden, its tab is not chosen)
 		if p.onPlace and p.onPlace(p) == false then p:Hide() return end
 		p:Show()
@@ -1580,6 +1403,11 @@ function ns.MapQuestList(z, place, fit)
 		-- a child of the world map tainted it ("ForceTaint_Strong has been
 		-- blocked", user, 2026-12-12).
 		mapList = MakeZoneQuests(UIParent, true)
+		if mapList.ground and ns.MapPicture then
+			local Picture = ns.MapPicture(mapList, mapList.ground)
+			mapList:HookScript("OnShow", function() Picture() end)
+			Picture()
+		end
 		mapList:SetFrameStrata("FULLSCREEN_DIALOG")
 		-- see-through: the quest log under it goes and comes back (LogSections.lua)
 		local function Under() if ns.LogGlass then ns.LogGlass() end end
@@ -1598,13 +1426,46 @@ local function ShowZoneQuests(z)
 	if not (zoneWin and z) then return end
 	zoneWin.quests = zoneWin.quests or MakeZoneQuests()
 	local p = zoneWin.quests
-	if p:IsShown() and p.zone and p.zone.area == z.area then p:Hide() return end
+	if p:IsShown() and not p.peek and p.zone and p.zone.area == z.area then p:Hide() return end
 	GameTooltip:Hide()
-	-- The click's list in place of the hover's preview.
-	ZoneTipHide()
+	p.peek = nil   -- the hover's list stays
 	-- Another zone: the last one's quest details go (they covered the list).
 	if ns.HideListQuest then ns.HideListQuest() end
+	p.part = nil   -- the same zone clicked again, too: "Quests" open
 	FillZoneQuests(z)
+end
+
+-- Hover a zone: the very list a click opens, its groups too, until the mouse
+-- leaves the row (user, 2026-12-28: a table of its own showed the available
+-- quests alone, not those that wait for something or are above your levels).
+function ZoneRowTip(self)
+	local z = self.zone
+	if not (zoneWin and z) then return end
+	zoneWin.quests = zoneWin.quests or MakeZoneQuests()
+	local p = zoneWin.quests
+	-- A list opened by a click: its own zone gives no preview; another zone, the
+	-- mouse resting on it a moment (not just passing over on its way to the
+	-- list), shuts the list and previews that zone.
+	if p:IsShown() and not p.peek then
+		if p.zone and p.zone.area == z.area then return end
+		local row = self
+		C_Timer.After(0.3, function()
+			if row.zone == z and row:IsShown() and row:IsMouseOver() and p:IsShown() and not p.peek then
+				p:Hide()
+				ZoneRowTip(row)
+			end
+		end)
+		return
+	end
+	if p:IsShown() and p.zone == z then return end
+	GameTooltip:Hide()
+	p.peek, p.part = true, nil
+	FillZoneQuests(z)
+end
+
+function ZoneTipHide()
+	local p = zoneWin and zoneWin.quests
+	if p and p.peek then p:Hide() end
 end
 
 local function ZoneRow(i)
@@ -1612,7 +1473,7 @@ local function ZoneRow(i)
 	if r then return r end
 	local c = zoneWin.content
 	r = CreateFrame("Button", nil, c)
-	r:SetHeight(ZT_ROW)
+	r:SetHeight(ZT_ITEM)
 	ns.Hover(r)
 	-- Every other row a shade lighter, so the eye keeps its line across.
 	r.stripe = r:CreateTexture(nil, "BACKGROUND")
@@ -1930,7 +1791,7 @@ function FillZones()
 		r.elite:SetText(z.nElite > 0 and z.nElite or "")
 		r.dungeon:SetText(z.nDungeon > 0 and z.nDungeon or "")
 		r:Show()
-		y = y + ZT_ROW
+		y = y + ZT_ITEM
 		end
 	end
 	for i = k + 1, #zoneRows do zoneRows[i]:Hide() end
@@ -2427,7 +2288,8 @@ ns.ShowZonePreview = function(on)
 	local r = zoneRows[1]
 	if r and r.zone and r:IsShown() then
 		ZoneRowTip(r)
-		return zoneTip and zoneTip:IsShown() and zoneTip or nil
+		local p = zoneWin.quests
+		return p and p:IsShown() and p or nil
 	end
 end
 -- For the intro: a zone's quest list with one quest's chain panel beside it.

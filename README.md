@@ -38,8 +38,9 @@ the zone you've already done. Click a column head to sort by it.
 - **A zone's quest list.** Click a zone to see its quests. Steps of one
   chain stay together and in order, with their number ("2 / 4"). A search
   box finds a quest by name.
-- **"Not yet".** Quests you can't take yet are folded into a group of their
-  own. Hover one to see what it's waiting for: a pre-quest, a level,
+- **"Missing Requirement" and "High level".** Quests you can't take yet are
+  folded into two groups of their own: something to do first, or above your
+  levels. Hover one to see what it's waiting for: a pre-quest, a level,
   reputation. You stop wondering why a quest Questie knows about isn't
   offered to you.
 - **Elite and dungeon signs.** The golden elite dragon marks a group quest;
@@ -51,9 +52,10 @@ the zone you've already done. Click a column head to sort by it.
 - **Level range.** The cogwheel sets how far below and above your level the
   window looks; quests in your log show at any level. Questie's own level
   settings are left alone.
-- **On the world map.** Rest the mouse on a zone of the world map: its
-  quest list appears beside the map, with a bar of how much of the zone
-  you've done.
+- **On the world map.** The Quests button in the map's right corner opens the
+  zone's quest list, with a bar of how much of the zone you've done. On a
+  continent, rest the mouse on a zone first. With the quest log open beside the
+  map, a tab opens the list in its place.
 
 ### What a quest is, before you take it
 
