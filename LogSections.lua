@@ -665,6 +665,34 @@ local function ByLevel(a, b)
 end
 
 local folded = {}   -- the rows a folded section hid
+-- The game's own picture behind the list, in our blue (user, 2026-12-28: a plain
+-- ground was dull). It is very dark, a blue laid over it would hide it: so its light
+-- alone, tinted, twice, on a ground darker than our windows', which it brings
+-- back to about theirs. Without a picture the ground is the windows'.
+local UNDER, TINT = { 0.004, 0.016, 0.024 }, { 0.20, 0.50, 0.65 }
+local ground, pictures, pictured = nil, {}, nil
+local function Picture()
+	local from = QuestScrollFrame.Background
+	local atlas = from.GetAtlas and from:GetAtlas()
+	local file = not atlas and from:GetTexture() or nil
+	local now = atlas or file
+	if not ground or now == pictured then return end   -- the game may put another one
+	pictured = now
+	ns.Look.Paint(ground, now and UNDER or ns.Look.GROUND)
+	for _, t in ipairs(pictures) do
+		if atlas then
+			t:SetAtlas(atlas)
+		elseif file then
+			t:SetTexture(file)
+			t:SetTexCoord(from:GetTexCoord())
+		end
+		t:SetDesaturated(true)
+		t:SetVertexColor(unpack(TINT))
+		t:SetBlendMode("ADD")
+		t:SetShown(now ~= nil)
+	end
+end
+
 local function Arrange()
 	local s = QuestScrollFrame
 	local contents = s.Contents
@@ -702,6 +730,7 @@ local function Arrange()
 	for _, g in pairs(groups) do table.sort(g, ByLevel) end
 	HideLines()
 	s.Background:SetWidth(math.max(s.Background:GetWidth(), s:GetWidth()))
+	Picture()
 	clip:SetScale(s:GetEffectiveScale() / UIParent:GetEffectiveScale())
 	clip:SetFrameStrata(s:GetFrameStrata())
 	clip:SetFrameLevel(math.min(9000, s:GetFrameLevel() + 40))
@@ -828,20 +857,27 @@ function ns.UpdateLogXP()
 end
 
 -- The list on the ground of our other tabs, in their frame and as large as
--- they are, over the game's picture (user, 2026-12-28). The ground is a texture
+-- they are, the game's picture in it (Picture; user, 2026-12-28). The ground is a texture
 -- of the list's: a frame of ours in the world map would taint it. Solid, as
 -- the lists on the other tabs (user, 2026-12-28).
 local grounded, covered = false, false
 local function Ground()
 	local s, Look = QuestScrollFrame, ns.Look
-	local ground = Look.GROUND
+	local blue = Look.GROUND
 	local t = s:CreateTexture(nil, "BACKGROUND", nil, -8)
 	-- a little past the panel: the map's own background ends at it (Glass)
 	t:SetPoint("TOPLEFT", QuestMapFrame, "TOPLEFT", 0, 4)
 	t:SetPoint("BOTTOMRIGHT", QuestMapFrame, "BOTTOMRIGHT", 1, -1)
-	Look.Paint(t, ground)
-	grounded = true
-	for inset, color in pairs({ [0] = Look.BRONZE, ground, ground, Look.RIM }) do Look.Edge(rim, inset, color) end
+	Look.Paint(t, blue)
+	ground, grounded = t, true
+	for i = 1, 2 do
+		pictures[i] = s:CreateTexture(nil, "BACKGROUND", nil, i - 8)
+		pictures[i]:SetPoint("TOPLEFT", QuestMapFrame, "TOPLEFT")
+		pictures[i]:SetPoint("BOTTOMRIGHT", QuestMapFrame, "BOTTOMRIGHT")
+		pictures[i]:Hide()
+	end
+	Picture()
+	for inset, color in pairs({ [0] = Look.BRONZE, blue, blue, Look.RIM }) do Look.Edge(rim, inset, color) end
 	s.Background:SetAlpha(0)
 	if s.BorderFrame then s.BorderFrame:SetAlpha(0) end
 	-- the search and the number of quests: over a thin line, clear of the frame
@@ -861,10 +897,10 @@ end
 -- Assistant's) the log is unseen: its quests would show through the list.
 local function Glass()
 	local s, log, border = QuestScrollFrame, QuestMapFrame, WorldMapFrame.BorderFrame
-	local drops, was = _G.RecipeAssistantMapPanel, covered
-	covered = (ns.MapListShown and ns.MapListShown() or drops and drops:IsShown()) and true or false
+	local drops, was = ns.MapDropsShown and ns.MapDropsShown(), covered
+	covered = (ns.MapListShown and ns.MapListShown() or drops) and true or false
 	-- both of ours at once: Professions Assistant's lies on top
-	if ns.MapListUnseen then ns.MapListUnseen(drops and drops:IsShown()) end
+	if ns.MapListUnseen then ns.MapListUnseen(drops) end
 	for _, f in ipairs(log.ContentFrames or { log.QuestsFrame }) do f:SetAlpha(covered and 0 or 1) end
 	local on = s:IsVisible() and not covered
 	clip:SetShown(on)

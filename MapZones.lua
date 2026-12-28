@@ -112,7 +112,9 @@ local function OthersShift(outside)
 	if outside then x1, x2 = right + 1, right + 1 + TAB_W else x1, x2 = right - 6 - TAB_W, right - 6 end
 	local ours = {}
 	for _, t in pairs(tabs or {}) do ours[t] = true end
+	local npcs = _G.RecipeAssistantMapNpcTab   -- the fourth, under that one
 	if _G.RecipeAssistantMapTab then ours[_G.RecipeAssistantMapTab] = true end
+	if npcs then ours[npcs] = true end
 	local found = {}
 	local function Look(parent)
 		if type(parent) ~= "table" or not parent.GetChildren then return end
@@ -137,7 +139,7 @@ local function OthersShift(outside)
 	Look(UIParent) Look(WorldMapFrame) Look(WorldMapFrame.BorderFrame) Look(_G.QuestMapFrame)
 	-- The tabs' band, from the first tab's top down past the last; pushed
 	-- down under whatever stands in it, until nothing does.
-	local shift, n = 0, 3
+	local shift, n = 0, npcs and 4 or 3
 	for _ = 1, 6 do
 		local bandTop = top + TAB_TOP - shift + 2
 		local bandBottom = bandTop - n * TAB_STEP - 4
@@ -166,6 +168,13 @@ local function Shift(outside)
 end
 QuestAssistant_MapTabShift = function() return tabs and tabs.log and tabs.log.shift or 0 end
 
+-- One of Professions Assistant's lists lies over the side panel: the zone's
+-- drops, or the NPCs on the map
+function ns.MapDropsShown()
+	local drops = _G.RecipeAssistantMapPanel
+	return drops and drops:IsShown() or RecipeAssistant_SideList and RecipeAssistant_SideList() or false
+end
+
 local function PaintTabs()
 	if not tabs then return end
 	local show = WorldMapFrame:IsShown() and Panel() ~= nil
@@ -193,7 +202,7 @@ local function PaintTabs()
 		ToBorder()
 	end
 	-- Professions Assistant's list over all of ours: its tab alone is lit
-	local drops = _G.RecipeAssistantMapPanel and _G.RecipeAssistantMapPanel:IsShown()
+	local drops = ns.MapDropsShown()
 	local shift = show and Shift(outside) or 0
 	local moved
 	for key, t in pairs(tabs) do
@@ -472,6 +481,7 @@ do
 		local out = {}
 		if tabs then for _, t in pairs(tabs) do out[#out + 1] = t end end
 		if _G.RecipeAssistantMapTab then out[#out + 1] = _G.RecipeAssistantMapTab end
+		if _G.RecipeAssistantMapNpcTab then out[#out + 1] = _G.RecipeAssistantMapNpcTab end
 		return out
 	end
 	local function Update()

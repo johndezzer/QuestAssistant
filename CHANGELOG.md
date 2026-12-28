@@ -5,7 +5,7 @@
 - Options: a new look: a round icon by the name, a deep blue ground, bronze frames, a thin line under the name, white words on the buttons and small square ticks.
 - The windows let a little of the world through, as Damage Assistant's.
 - All windows: the same new look: a deep blue ground in a double frame of bronze and gold, gold names, thin lines of one quiet colour inside, small square ticks and close buttons. Zones and Dungeons are buttons over the table now, not tabs under it, and the window keeps one width on both and however it is sorted.
-- The map's side panel: the quest log stands on the same ground in the same frame as the zone's quests on the next tab, its names in the same sizes and colours.
+- The map's side panel: the quest log stands on the same ground in the same frame as the zone's quests on the next tab, its names in the same sizes and colours. The game's own picture behind the list shows through it, in blue.
 - The map's side panel is solid, nothing of the world shows through it, its tables in thin quiet lines; the zone's quests have a round icon, the zone's name large, a thin progress line with its numbers over it, side columns named once, in gold, one size of letters with the quest log's and quieter ticks.
 - The quest log no longer fades with the map while you walk.
 - A zone's quests, on the map and in the zones window: one group open at a time (Quests, Not yet, Low level, Hidden), a click on another opens that one instead.
