@@ -142,21 +142,8 @@ local function ReadLog()
 	end
 	-- A quest with no objectives ("Find one of the Desolace marauders",
 	-- "Deliver the crate to ...") is complete to the game from the moment it
-	-- is taken; to us it is not done until handed in (user, 2026-11-28).
-	for q, info in pairs(list) do
-		if info.complete then
-			local n
-			if C_QuestLog and C_QuestLog.GetQuestObjectives then
-				local ok, objs = pcall(C_QuestLog.GetQuestObjectives, q)
-				if ok and type(objs) == "table" then n = #objs end
-			end
-			if n == nil and GetNumQuestLeaderBoards and info.index then
-				local ok, v = pcall(GetNumQuestLeaderBoards, info.index)
-				n = ok and tonumber(Plain(v)) or nil
-			end
-			if n == 0 then info.complete, info.noObjectives = false, true end
-		end
-	end
+	-- is taken, and ready here too, as its "?" in the quest log (user,
+	-- 2026-12-30; from 2026-11-28 it stood in progress until handed in).
 	return list
 end
 

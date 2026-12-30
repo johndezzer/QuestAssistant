@@ -2,6 +2,7 @@
 
 ## 0.6.0
 
+- A quest with no objectives ("Find someone at Powderfuse Port ...") counts as ready to turn in from the moment it is taken, as its "?" in the quest log says: on the tracker, in both sums, on the XP bar and on its page. It stood in progress until handed in.
 - At level 60 there is no more error at login and after a reload: the addon looked for an XP bar the game no longer shows, through all its frames, and stumbled on one whose visibility is secret.
 - The world map: its side tabs and the chain window beside the quest log lie in the map's own layer: a window over the map (Dungeon Journal) covers them too.
 - The tracker no longer lies over the coordinates under the minimap: it stops right below them.
