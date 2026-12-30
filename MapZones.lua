@@ -210,6 +210,13 @@ local function PaintTabs()
 	for key, t in pairs(tabs) do
 		if show and (t.outside ~= outside or t.shift ~= shift) then
 			moved = true
+			-- Outside the map in its own strata, so a window over the map covers
+			-- them too (user, 2026-12-30: they lay over the Dungeon Journal);
+			-- under the chain beside it (QuestChain.lua: level 100).
+			if t.outside ~= outside then
+				t:SetFrameStrata(outside and f:GetFrameStrata() or "FULLSCREEN_DIALOG")
+				t:SetFrameLevel(50)
+			end
 			t.outside, t.shift = outside, shift
 			t:ClearAllPoints()
 			if outside then

@@ -946,6 +946,18 @@ function ns.LogQuestChain(details, q)
 	hover, panel = panel, logPanel
 	pcall(Place, beside)
 	panel = hover
+	-- Beside the map in the map's own strata (its border's), so a window over the
+	-- map covers it too (user, 2026-12-30: it lay over the Dungeon Journal). No
+	-- room at either side (a map filling the screen): over the map, as before.
+	local strata = "FULLSCREEN_DIALOG"
+	if beside == map then
+		local f = map.BorderFrame or map
+		local left, right = map:GetLeft(), map:GetRight()
+		local w = logPanel:GetWidth() + 2
+		local screen = UIParent:GetWidth() * UIParent:GetEffectiveScale() / logPanel:GetEffectiveScale()
+		if left and right and (right + w <= screen or left - w >= 0) then strata = f:GetFrameStrata() end
+	end
+	if logPanel:GetFrameStrata() ~= strata then logPanel:SetFrameStrata(strata) end
 	logPanel:Show()
 end
 

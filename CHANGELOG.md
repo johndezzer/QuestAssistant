@@ -2,6 +2,11 @@
 
 ## 0.6.0
 
+- At level 60 there is no more error at login and after a reload: the addon looked for an XP bar the game no longer shows, through all its frames, and stumbled on one whose visibility is secret.
+- The world map: its side tabs and the chain window beside the quest log lie in the map's own layer: a window over the map (Dungeon Journal) covers them too.
+- The tracker no longer lies over the coordinates under the minimap: it stops right below them.
+- The tracker: a click on a section (Zones, Dungeons, Class, Professions) folds its quests, those below move up; another click opens it. Kept for each character. The sums still count the folded quests.
+- Mob tooltips: the drop rate on a quest item's line is always from your own kills and loot, "[56% 5/9]", also for items Questie has no rate for, with "Left:" under it; Questie's own rate is never shown there. "[0/0]" until your first kill.
 - Options: a new look: a round icon by the name, a deep blue ground, bronze frames, a thin line under the name, white words on the buttons and small square ticks.
 - The windows let a little of the world through, as Damage Assistant's.
 - All windows: the same new look: a deep blue ground in a double frame of bronze and gold, gold names, thin lines of one quiet colour inside, small square ticks and close buttons. Zones and Dungeons are buttons over the table now, not tabs under it, and the window keeps one width on both and however it is sorted.

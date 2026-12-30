@@ -248,6 +248,9 @@ end
 local function LearnFromQuestie()
 	local tt, qdb = Questie()
 	if not tt or type(tt.lookupKeysByQuestId) ~= "table" or type(tt.lookupByKey) ~= "table" then return end
+	-- Mobs dropping an item a quest needs on the way (Questie's own extra
+	-- objectives): no kills or XP of the quest, only their drop rate's kills.
+	ns.sourceMobs = {}
 	for q in pairs(log) do
 		local n = state[q] and state[q].n or 0
 		for _, key in pairs(tt.lookupKeysByQuestId[q] or {}) do
@@ -262,6 +265,12 @@ local function LearnFromQuestie()
 						if entry and entry.Hostile and not Friendly(npc, qdb) then
 							local name = NpcName(npc, entry, qdb)
 							if name then AddMob(q, name, e.objective.Index) end
+						end
+					elseif idx and idx > n and e.questId == q and e.objective.Type == "item" and not log[q].complete then
+						local entry = SpawnEntry(npc, key, e.objective)
+						if entry and entry.Hostile and not Friendly(npc, qdb) then
+							local k = Key(NpcName(npc, entry, qdb))
+							if k then ns.sourceMobs[k] = true end
 						end
 					end
 				end
@@ -616,23 +625,26 @@ local function KillState()
 end
 
 -- The game's XP bar: a visible status bar holding the player's XP now.
+-- At the top level there is none, so nothing is looked for. A frame whose
+-- visibility the game keeps secret is passed over: testing it is an error.
 local function FindXPBar()
+	local xp, max = PlayerXP()
+	if not xp or max <= 0 then return end
 	for _, name in ipairs({ "MainMenuExpBar", "MainStatusTrackingBarContainer" }) do
 		local f = _G[name]
-		if f and f.IsVisible and f:IsVisible() then return f end
+		if f and f.IsVisible and Plain(f:IsVisible()) then return f end
 	end
-	local xp, max = PlayerXP()
-	if not xp or not EnumerateFrames then return end
+	if not EnumerateFrames then return end
 	local f = EnumerateFrames()
 	while f do
 		local okT, kind = pcall(f.GetObjectType, f)
 		local okV, shown = pcall(f.IsVisible, f)
 		local okP, parent = pcall(f.GetParent, f)
 		local ours = killBar and okP and parent == killBar
-		if okT and kind == "StatusBar" and okV and shown and not ours then
+		if okT and kind == "StatusBar" and okV and Plain(shown) and not ours then
 			local ok, _, hi = pcall(f.GetMinMaxValues, f)
 			local ok2, v = pcall(f.GetValue, f)
-			if ok and ok2 and Plain(hi) == max and Plain(v) == xp and max > 0 then return f end
+			if ok and ok2 and Plain(hi) == max and Plain(v) == xp then return f end
 		end
 		f = EnumerateFrames(f)
 	end
@@ -1435,7 +1447,9 @@ local function StartHandDrag(frame, onStop)
 end
 
 -- ------------------------------------------------------------ drop forecast
--- Under Questie's "[14%]" in a mob tooltip: kills still needed at that drop
+-- A quest item's line in a mob tooltip: our own drop rate, "[56% 5/9]" (looted
+-- / kills), always and only ours, never Questie's (user, 2026-12-29). Under
+-- it: kills still needed at that drop
 -- chance (items left / chance) and the XP those kills give. XP per kill is
 -- the last kill line for that mob name at the current level, without the
 -- rested bonus; until one is seen, the classic kill-XP rules by level.
@@ -1566,7 +1580,7 @@ local function OnLoot()
 					end
 					if kind == "Creature" and npcID and not lootSeen[guid .. ":" .. itemID] then
 						lootSeen[guid .. ":" .. itemID] = true
-						local name = qdb and Try(qdb.QueryNPCSingle, npcID, "name")
+						local name = npcNames[npcID] or (qdb and Try(qdb.QueryNPCSingle, npcID, "name"))
 						-- Only mobs whose kills are counted (quest mobs).
 						local d = Key(name) and DropStats(Key(name))
 						if d then d.items[itemID] = (d.items[itemID] or 0) + qty end
@@ -1587,6 +1601,8 @@ local function AddDropForecast(tooltip, data)
 	if (kind ~= "Creature" and kind ~= "Vehicle") or not npcId then return end
 	local name, unit = tooltip:GetUnit()
 	name, unit = Plain(name), Plain(unit)
+	-- The game's own name for it, for the loot of its corpse (OnLoot).
+	if type(name) == "string" and name ~= "" then npcNames[npcId] = name end
 	-- No quest line of ours for this mob (quest handed in, or none): its
 	-- all-time kills and XP, if any were seen.
 	local function AllTime()
@@ -1610,13 +1626,13 @@ local function AddDropForecast(tooltip, data)
 		end
 	end
 
-	local tt, qdb = QModule("QuestieTooltips"), QModule("QuestieDB")
+	local tt = QModule("QuestieTooltips")
 	local entries = tt and type(tt.lookupByKey) == "table" and tt.lookupByKey["m_" .. npcId]
-	if type(entries) ~= "table" or not qdb or type(qdb.GetItemDroprate) ~= "function" then AllTime() return end
+	if type(entries) ~= "table" then AllTime() return end
 
 	local perKill = KillXPFor(name, unit)
 	local own = Key(name) and type(DB.drops) == "table" and DB.drops[Key(name)]
-	local lines, seen, doneShown = {}, {}, {}
+	local lines, seen, doneShown, marked = {}, {}, {}, {}
 	for _, e in pairs(entries) do
 		local o, q = type(e) == "table" and e.objective, type(e) == "table" and e.questId
 		if not e.name and type(o) == "table" and q and o.Id and o.Index and not seen[q .. ":" .. o.Index] then
@@ -1630,21 +1646,30 @@ local function AddDropForecast(tooltip, data)
 				and Plain(UnitCanAttack("player", unit)) then
 				AddMob(q, name, idx)
 			end
-			local rate = Try(qdb.GetItemDroprate, o.Id, npcId)
-			rate = type(rate) == "table" and tonumber(rate[1])
-			-- Our own count for this mob, once it has a kill: items looted from
-			-- it / its kills while one of its quests was open. It replaces
-			-- Questie's "[x%]" on the objective line; no drop yet = no forecast.
-			if rate and type(own) == "table" and (own.kills or 0) > 0 then
-				local got = type(own.items) == "table" and own.items[o.Id] or 0
-				rate = got > 0 and (got / own.kills * 100) or nil
-				local mine = ("[%d%% %d/%d]"):format(math.floor(got / own.kills * 100 + 0.5), got, own.kills)
-				for i = 1, tooltip:NumLines() do
+			-- Our own count for this mob: items looted from it / its kills while
+			-- one of its quests was open. It stands on the item's line whether
+			-- Questie has a "[x%]" there (then in its place) or not (Forever's
+			-- new items are not in its drop tables). Before the first kill
+			-- "[0/0]"; no drop yet = no forecast.
+			local rate
+			if o.Type == "item" then
+				local kills = type(own) == "table" and own.kills or 0
+				local got = type(own) == "table" and type(own.items) == "table" and own.items[o.Id] or 0
+				local mine = "[0/0]"
+				if kills > 0 then
+					mine = ("[%d%% %d/%d]"):format(math.floor(got / kills * 100 + 0.5), got, kills)
+					rate = got > 0 and (got / kills * 100) or nil
+				end
+				for i = 2, tooltip:NumLines() do
 					local fs = _G["GameTooltipTextLeft" .. i]
 					local t = fs and Plain(fs:GetText())
-					if type(t) == "string" and o.Description and t:find(o.Description, 1, true)
-						and t:find("%[[%d%.]+%%%]") then
-						fs:SetText((t:gsub("%[[%d%.]+%%%]", (mine:gsub("%%", "%%%%")), 1)))
+					-- Objective lines are indented; the quest's title is not.
+					if type(t) == "string" and not marked[i] and o.Description and o.Description ~= ""
+						and t:find("^%s") and t:find(o.Description, 1, true) then
+						marked[i] = true
+						local new, n = t:gsub("%[[%d%.]+%%%]", (mine:gsub("%%", "%%%%")), 1)
+						if n == 0 then new = t .. "|r  |cff999999" .. mine .. "|r" end
+						fs:SetText(new)
 						break
 					end
 				end
@@ -1693,7 +1718,7 @@ local function AddDropForecast(tooltip, data)
 	if #lines == 0 then AllTime() end
 end
 
--- After Questie's own tooltip hook, so the line lands under its "[x%]".
+-- After Questie's own tooltip hook, so its objective lines are there already.
 local function HookDropForecast()
 	if not (TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType) then return end
 	local tries = 0
@@ -1844,7 +1869,7 @@ local function OnXP(text)
 		end
 	end
 	-- Own drop rate: a kill of this mob while its quest needs it.
-	if onQuest then
+	if onQuest or (ns.sourceMobs and ns.sourceMobs[key]) then
 		local d = DropStats(key, true)
 		d.kills = d.kills + 1
 	end
