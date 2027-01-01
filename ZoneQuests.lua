@@ -1480,6 +1480,10 @@ local function ZoneRow(i)
 	r.stripe:SetAllPoints(r)
 	r.stripe:SetColorTexture(unpack(ns.STRIPE))
 	r.stripe:SetShown(i % 2 == 0)
+	-- The zone you are in: its row green, as its name (user, 2026-12-31).
+	r.here = r:CreateTexture(nil, "BACKGROUND", nil, 1)
+	r.here:SetAllPoints(r)
+	r.here:SetColorTexture(0.4, 1, 0.4, 0.12)
 	r.under = r:CreateTexture(nil, "BORDER")
 	r.under:SetColorTexture(unpack(ZT_LINE))
 	r.under:SetHeight(1)
@@ -1756,6 +1760,7 @@ function FillZones()
 		r:SetPoint("TOPRIGHT", zoneWin.content, "TOPRIGHT", 0, -y)
 		r.name:SetText(z.name)
 		r.check:SetChecked(not z.hidden)
+		r.here:SetShown(z.name == here and not z.hidden)
 		if z.hidden then
 			r.name:SetTextColor(0.5, 0.5, 0.5)
 		elseif z.name == here then
@@ -2138,7 +2143,13 @@ local function MakeZoneWin()
 	-- Quest data asked for above came in: redraw once the burst is over.
 	local redraw
 	pcall(zoneWin.RegisterEvent, zoneWin, "QUEST_DATA_LOAD_RESULT")
-	zoneWin:SetScript("OnEvent", function(self, _, questId, ok)
+	-- Another zone entered: its row is the green one (user, 2026-12-31).
+	pcall(zoneWin.RegisterEvent, zoneWin, "ZONE_CHANGED_NEW_AREA")
+	zoneWin:SetScript("OnEvent", function(self, event, questId, ok)
+		if event == "ZONE_CHANGED_NEW_AREA" then
+			if self:IsShown() then FillZones() end
+			return
+		end
 		if not (ok and self:IsShown() and self.asked and self.asked[questId]) or redraw then return end
 		redraw = true
 		C_Timer.After(0.5, function()

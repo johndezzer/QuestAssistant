@@ -1715,11 +1715,15 @@ end
 -- a moment after. A MarkDirty our own update causes is not followed.
 do
 	local pending, running = false, false
+	local drawn = false   -- ours done with the game's layout since the last change
 	local function Soon()
-		if pending or running then return end
+		if running then return end
+		drawn = false
+		if pending then return end
 		pending = true
 		C_Timer.After(0.1, function()
 			pending = false
+			if drawn then return end   -- twice for each change before (user, 2026-12-30)
 			running = true
 			pcall(UpdateTrackerXP)
 			running = false
@@ -1735,7 +1739,7 @@ do
 		hooksecurefunc(game.NineSlice, "SetPoint", function()
 			if running then return end
 			running = true
-			pcall(UpdateTrackerXP)
+			drawn = pcall(UpdateTrackerXP)
 			running = false
 		end)
 	end

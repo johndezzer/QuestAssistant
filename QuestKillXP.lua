@@ -266,8 +266,27 @@ local function LearnFromQuestie()
 	end
 end
 
--- The quest log now: which objectives are done, and since when.
-local function Refresh()
+-- What the mobs of the quests hang on: the quests, how many objectives each
+-- has, which are ready, and what Questie has of them.
+local logWas
+local function LogNow()
+	local tt = Questie()
+	local keys = tt and type(tt.lookupKeysByQuestId) == "table" and tt.lookupKeysByQuestId or {}
+	local parts = { tostring(_G.Questie and _G.Questie.started) }
+	for q, info in pairs(log) do
+		local n = 0
+		for _ in pairs(type(keys[q]) == "table" and keys[q] or {}) do n = n + 1 end
+		parts[#parts + 1] = ("%d:%s:%s:%s:%d:%d"):format(q, tostring(info.title), tostring(info.level),
+			tostring(info.complete), state[q].n, n)
+	end
+	table.sort(parts)
+	return table.concat(parts, ",")
+end
+
+-- The quest log now: which objectives are done, and since when. The rest only
+-- when the log changed (user, 2026-12-30: all of it with every kill) or all is
+-- asked for. True: it changed.
+local function Refresh(all)
 	local now = Clock()
 	-- Filled in place: Tracker.lua and ZoneQuests.lua hold this same table.
 	local fresh = ReadLog()
@@ -293,6 +312,9 @@ local function Refresh()
 		end
 		st.n = #objs
 	end
+	local is = LogNow()
+	if is == logWas and not all then return false end
+	logWas = is
 	LearnFromQuestie()
 	-- Quests no longer in the log (only when the log has been read at all):
 	-- records with counted kills stay for good (user: all time, never wipe);
@@ -306,6 +328,7 @@ local function Refresh()
 			end
 		end
 	end
+	return true
 end
 
 local function ObjectiveOpen(s, now)
@@ -1724,16 +1747,22 @@ end
 local RefreshSoon -- defined with the events below
 
 -- ------------------------------------------------------------ events
-local pending
-function RefreshSoon()
+local pending, sortDue, allDue
+-- all: Questie may have more by now, read whatever the log says.
+function RefreshSoon(all)
+	allDue = allDue or all == true
 	if pending then return end
 	pending = true
 	C_Timer.After(0.3, function()
 		pending = false
-		Refresh()
+		local whole = allDue
+		allDue = false
+		if Refresh(whole) then sortDue = true end
 		UpdatePanel()
 		UpdateKillBar()   -- ready quests may have changed
 		if ns.UpdateLog then ns.UpdateLog() end   -- the quest log's sections (LogSections.lua)
+		if not sortDue then return end
+		sortDue = false
 		local ok, err = pcall(SortTracker)
 		if not ok and type(QuestAssistant_ReportError) == "function" then QuestAssistant_ReportError("tracker order", err) end
 	end)
@@ -1833,7 +1862,7 @@ local function OnXP(text)
 	LearnMobXP(name, amount, text)
 	local key = Key(name)
 	if not key then return end
-	Refresh()
+	if Refresh() then sortDue = true end
 	local now = Clock()
 	local onQuest = false
 	for q, rec in pairs(DB.quests) do
@@ -1950,16 +1979,17 @@ ev:SetScript("OnEvent", function(self, event, ...)
 		-- The XP bar may not be laid out yet at login: look again.
 		C_Timer.After(2, function() xpBar = nil; PlaceKillBar(); UpdateKillBar() end)
 		C_Timer.After(10, function() if not xpBar then PlaceKillBar() UpdateKillBar() end end)
-		C_Timer.After(3, RefreshSoon)
+		C_Timer.After(3, function() RefreshSoon(true) end)
 		-- The tracker's own changes: followed by Tracker.lua (no timer).
 		-- Questie builds its data a few seconds after login.
-		C_Timer.After(15, RefreshSoon)
+		C_Timer.After(15, function() RefreshSoon(true) end)
 	elseif event == "CHAT_MSG_COMBAT_XP_GAIN" then
 		OnXP((...))
 	elseif event == "LOOT_OPENED" then
 		pcall(OnLoot)
 	elseif event == "PLAYER_REGEN_ENABLED" then
 		-- The tracker is not re-sorted in combat: catch up now.
+		sortDue = true
 		RefreshSoon()
 	elseif event == "PLAYER_XP_UPDATE" then
 		OnXPUpdate()
@@ -1972,11 +2002,14 @@ ev:SetScript("OnEvent", function(self, event, ...)
 		local q, xp = ...
 		OnQuestXP(xp)
 		OnTurnIn(q, xp)
+		sortDue = true
 		RefreshSoon()
 	else
+		-- These two come with every step of a quest: sorted only if the log changed.
+		if event ~= "QUEST_LOG_UPDATE" and event ~= "QUEST_WATCH_UPDATE" then sortDue = true end
 		RefreshSoon()
 		-- Questie adds a new quest's mobs a moment after the game does.
-		if event == "QUEST_ACCEPTED" then C_Timer.After(3, RefreshSoon) end
+		if event == "QUEST_ACCEPTED" then C_Timer.After(3, function() RefreshSoon(true) end) end
 	end
 end)
 
